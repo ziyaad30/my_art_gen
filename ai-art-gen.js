@@ -565,6 +565,149 @@ class AIArtGenClient {
       };
     }
   }
+  _validateVideoRequest(providerConfig, params = {}, hasImage = false) {
+    const requestedWorkType = params.workType || (() => {
+      if (params.modelId) {
+        const engine = this.videoEngines.find((item) => item.id === params.modelId);
+        if (!engine) {
+          throw new Error(`Unknown video modelId: ${params.modelId}. Use a supported modelId or workType.`);
+        }
+        return engine.work_types[hasImage ? "image2video" : "text2video"];
+      }
+      return hasImage ? "image2video_wan" : "text2video_wan";
+    })();
+
+    const costs = providerConfig?.async_task_cost_info?.costs || {};
+    const pricing = costs[requestedWorkType];
+    if (!pricing) {
+      throw new Error(`Video workType '${requestedWorkType}' is unavailable: the provider returned no pricing entry.`);
+    }
+
+    const featureFlags = providerConfig?.function_config_info || {};
+    const featureFlagForWorkType = {
+      text2video_sulphur: "enable_video_sulphur",
+      image2video_sulphur: "enable_video_sulphur",
+      text2video_ltx2_3: "enable_video_ltx_2_3",
+      image2video_ltx2_3: "enable_video_ltx_2_3",
+      text2video_10eros: "enable_video_10eros",
+      image2video_10eros: "enable_video_10eros",
+      text2video_h3: "enable_h3",
+      image2video_h3: "enable_h3",
+      text2video_10eros_v3: "enable_video_10eros_v3",
+      image2video_10eros_v3: "enable_video_10eros_v3",
+    };
+    const featureFlag = featureFlagForWorkType[requestedWorkType] || null;
+    if (featureFlag && featureFlags[featureFlag] !== true) {
+      throw new Error(
+        `Video workType '${requestedWorkType}' is disabled by provider feature flag '${featureFlag}'.`
+      );
+    }
+
+    const duration = Number(params.videoDuration || 5);
+    const durationMultipliers = pricing.duration_multiplier || {};
+    const hasDurationPricing = Object.keys(durationMultipliers).length > 0;
+    if (hasDurationPricing && !Object.prototype.hasOwnProperty.call(durationMultipliers, String(duration))) {
+      throw new Error(
+        `Duration ${duration}s is not supported for video workType '${requestedWorkType}'. Supported durations: ${Object.keys(durationMultipliers).join(", ")}.`
+      );
+    }
+
+    const resolutionMultipliers = pricing.resolution_multiplier || {};
+    const hasResolutionPricing = Object.keys(resolutionMultipliers).length > 0;
+    let resolution = null;
+    let videoWidth = Number(params.videoWidth || 720);
+    let videoHeight = Number(params.videoHeight || 1280);
+
+    if (hasResolutionPricing) {
+      const explicitDimensions = params.videoWidth != null || params.videoHeight != null;
+      const explicitResolution = params.videoResolution
+        ? (String(params.videoResolution).endsWith("p")
+          ? String(params.videoResolution)
+          : `${params.videoResolution}p`)
+        : null;
+
+      const inferResolution = (width, height) => {
+        const longestSide = Math.max(width, height);
+        if (longestSide <= 854) return "480p";
+        if (longestSide <= 1280) return "720p";
+        if (longestSide <= 1920) return "1080p";
+        throw new Error("Video dimensions exceed the provider's priced resolutions.");
+      };
+
+      if (explicitResolution && !Object.prototype.hasOwnProperty.call(resolutionMultipliers, explicitResolution)) {
+        throw new Error(
+          `Resolution '${explicitResolution}' is not supported for video workType '${requestedWorkType}'. Supported resolutions: ${Object.keys(resolutionMultipliers).join(", ")}.`
+        );
+      }
+
+      if (explicitDimensions) {
+        const dimensionResolution = inferResolution(videoWidth, videoHeight);
+        if (explicitResolution && explicitResolution !== dimensionResolution) {
+          throw new Error(
+            `videoResolution '${explicitResolution}' conflicts with video dimensions (${videoWidth}x${videoHeight}, detected as ${dimensionResolution}).`
+          );
+        }
+        resolution = explicitResolution || dimensionResolution;
+      } else if (explicitResolution) {
+        resolution = explicitResolution;
+        const longestSide = resolution === "480p" ? 854 : resolution === "720p" ? 1280 : 1920;
+        const ratioParts = String(params.ratio || "9:16").split(":").map(Number);
+        const ratio = ratioParts.length === 2 && ratioParts.every(Number.isFinite) && ratioParts[1] !== 0
+          ? ratioParts[0] / ratioParts[1]
+          : 9 / 16;
+        if (ratio <= 1) {
+          videoHeight = longestSide;
+          videoWidth = Math.max(2, Math.round((longestSide * ratio) / 2) * 2);
+        } else {
+          videoWidth = longestSide;
+          videoHeight = Math.max(2, Math.round((longestSide / ratio) / 2) * 2);
+        }
+      } else {
+        resolution = pricing.default_resolution || inferResolution(videoWidth, videoHeight);
+      }
+
+      if (!Object.prototype.hasOwnProperty.call(resolutionMultipliers, resolution)) {
+        throw new Error(
+          `Resolution '${resolution}' is not priced for video workType '${requestedWorkType}'.`
+        );
+      }
+    }
+
+    const durationMultiplier = hasDurationPricing
+      ? Number(durationMultipliers[String(duration)])
+      : 1;
+    const resolutionMultiplier = hasResolutionPricing
+      ? Number(resolutionMultipliers[resolution])
+      : 1;
+    const baseCost = Number(pricing.base_cost);
+    const diamondCost = baseCost * durationMultiplier * resolutionMultiplier;
+
+    if (![baseCost, durationMultiplier, resolutionMultiplier, diamondCost].every(Number.isFinite) || diamondCost <= 0) {
+      throw new Error(`Provider returned invalid pricing for video workType '${requestedWorkType}'.`);
+    }
+
+    const diamondsAvailable = Number(providerConfig?.account_info?.diamonds);
+    if (!Number.isFinite(diamondsAvailable)) {
+      throw new Error("Could not verify the available diamond balance; generation was not submitted.");
+    }
+    if (diamondsAvailable < diamondCost) {
+      throw new Error(
+        `Insufficient diamonds for '${requestedWorkType}': this request costs ${diamondCost}, but the account has ${diamondsAvailable}.`
+      );
+    }
+
+    return {
+      work_type: requestedWorkType,
+      duration_seconds: duration,
+      resolution,
+      video_width: videoWidth,
+      video_height: videoHeight,
+      diamond_cost: diamondCost,
+      diamonds_available: diamondsAvailable,
+      diamonds_remaining_estimate: diamondsAvailable - diamondCost,
+      feature_flag: featureFlag,
+    };
+  }
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     console.log(`[generate] Starting ${mode} generation with prompt: "${prompt}"`);
     try {
@@ -584,6 +727,20 @@ class AIArtGenClient {
       const config = await this._request(configUrl, "GET", null, {}, effectiveToken);
       const diamonds = config?.account_info?.diamonds ?? 0;
       console.log(`[generate] Current diamonds: ${diamonds}`);
+
+      let videoPreflight = null;
+      if (mode === "video") {
+        videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
+        rest.workType = videoPreflight.work_type;
+        if (rest.videoResolution && rest.videoWidth == null && rest.videoHeight == null) {
+          rest.videoWidth = videoPreflight.video_width;
+          rest.videoHeight = videoPreflight.video_height;
+        }
+        console.log(
+          `[generate] Video preflight: ${videoPreflight.work_type}, ${videoPreflight.duration_seconds}s, ${videoPreflight.resolution || "provider default"}, ${videoPreflight.diamond_cost} diamonds`
+        );
+      }
+
       let imageUrl = null;
       if (image) {
         console.log("[generate] Uploading image...");
@@ -650,8 +807,8 @@ class AIArtGenClient {
             client_diamonds: diamonds,
             ratio: rest.ratio || "9:16",
             style: rest.style || "",
-            video_width: rest.videoWidth || 720,
-            video_height: rest.videoHeight || 1280,
+            video_width: rest.videoWidth || videoPreflight?.video_width || 720,
+            video_height: rest.videoHeight || videoPreflight?.video_height || 1280,
             video_duration: duration,
             duration: duration,
             ...(imageUrl && {
@@ -675,6 +832,7 @@ class AIArtGenClient {
         status: status,
         result: resp,
         state: newState,
+        ...(videoPreflight ? { preflight: videoPreflight } : {}),
       };
     } catch (err) {
       console.error("[generate] Error:", err.message);
