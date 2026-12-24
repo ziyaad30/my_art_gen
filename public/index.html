@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My Art Gen API</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101318; color: #eef1f6; }
+    main { width: min(680px, calc(100% - 40px)); padding: 28px; border: 1px solid #303744; border-radius: 14px; background: #181e27; }
+    h1 { margin-top: 0; font-size: 1.6rem; }
+    p { color: #b9c2d0; line-height: 1.6; }
+    code { color: #a9d5ff; background: #252e3a; padding: 3px 6px; border-radius: 5px; }
+    .status { display: inline-block; padding: 5px 9px; border-radius: 999px; background: #203b2d; color: #9ce0b1; font-size: .85rem; }
+    pre { overflow-x: auto; padding: 14px; border-radius: 9px; background: #0d1117; color: #d8e1ed; }
+  </style>
+</head>
+<body>
+  <main>
+    <span class="status">Netlify API service</span>
+    <h1>My Art Gen</h1>
+    <p>The CommonJS AIArtGen client and Netlify Function are deployed as the backend for this project.</p>
+    <p>API endpoint: <code>POST /api</code></p>
+    <p>Supported actions: <code>config</code>, <code>generate</code>, <code>status</code>, <code>result</code>, and <code>upload</code>.</p>
+    <p>Example request:</p>
+    <pre>{
+  "action": "config"
+}</pre>
+    <p>This page does not submit generation requests automatically.</p>
+  </main>
+</body>
+</html>
