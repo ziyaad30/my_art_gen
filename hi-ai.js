@@ -101,7 +101,7 @@ class HiAiClient {
       method: "POST",
       headers: DEFAULT_HEADERS,
       body: form,
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.timeout(30000),
     });
     const result = await this.readJson(response, "Hi-AI generation");
     const requestId = result.request_id ?? result.requestId;
