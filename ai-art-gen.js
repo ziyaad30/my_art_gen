@@ -7,7 +7,7 @@ const crypto = require("crypto");
 class AIArtGenClient {
   constructor() {
     this.appVersionCode = "831";
-    this.appVersionName = "9.6.1";
+    this.appVersionName = "8.3.1";
     this.platform = "android";
     this.deviceId = this.genUUID();
     this.adId = this.genUUID();
@@ -265,14 +265,13 @@ class AIArtGenClient {
   }
   async _request(url, method = "GET", body = null, extraHeaders = {}, token = this.bearerToken) {
     console.log(`[request] ${method} ${url}`);
-    const userAgent = `AIArtGen/${this.appVersionName} (${this.platform}; ${this.deviceId})`;
+    const userAgent = "Dart/3.11 (dart:io)";
     const opts = {
       method: method,
       url: url,
       headers: {
         "User-Agent": userAgent,
         "Accept-Encoding": "gzip",
-        "X-Client-Version": this.appVersionName,
         ...(token && {
           Authorization: `Bearer ${token}`,
         }),
@@ -777,10 +776,6 @@ class AIArtGenClient {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
         rest.videoDuration = videoPreflight.duration_seconds;
-        // Always submit the exact dimensions used by preflight pricing.
-        // Otherwise the payload's 720x1280 fallback can override the 480p default.
-        rest.videoWidth = videoPreflight.video_width;
-        rest.videoHeight = videoPreflight.video_height;
         console.log(
           `[generate] Video preflight: ${videoPreflight.work_type}, ${videoPreflight.duration_seconds}s, ${videoPreflight.resolution || "provider default"}, ${videoPreflight.diamond_cost} diamonds`
         );
@@ -865,13 +860,10 @@ class AIArtGenClient {
             client_diamonds: diamonds,
             ratio: rest.ratio || "9:16",
             style: rest.style || "",
-            video_width: rest.videoWidth || videoPreflight?.video_width || 720,
-            video_height: rest.videoHeight || videoPreflight?.video_height || 1280,
+            video_width: rest.videoWidth || 720,
+            video_height: rest.videoHeight || 1280,
             video_duration: duration,
-            duration: duration,
-            ...(imageUrl && {
-              prompt_image: imageUrl,
-            }),
+            image_url: imageUrl || "",
           };
           endpoint = "/api/v1/async_task/add";
           hostKey = "async";
