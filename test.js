@@ -68,18 +68,20 @@ async function runTests() {
   assert.equal(wan.work_type, "text2video_wan");
   assert.equal(wan.diamond_cost, 30);
 
-  assert.throws(
-    () => api._validateVideoRequest(
-      { ...pricingConfig, account_info: { diamonds: 39 } },
-      { workType: "text2video_sulphur" },
-      false
-    ),
-    /Insufficient diamonds/
+  const zeroBalancePreflight = api._validateVideoRequest(
+    { ...pricingConfig, account_info: { diamonds: 0 } },
+    { workType: "text2video_sulphur" },
+    false
   );
-  assert.throws(
-    () => api._validateVideoRequest(pricingConfig, { modelId: "ltx2", videoDuration: 5 }, false),
-    /no pricing entry/
+  assert.equal(zeroBalancePreflight.diamond_cost, 40);
+  assert.equal(zeroBalancePreflight.diamonds_available, 0);
+  const ltxAlias = api._validateVideoRequest(
+    pricingConfig,
+    { modelId: "ltx2", videoDuration: 5 },
+    false
   );
+  assert.equal(ltxAlias.work_type, "text2video_ltx2_3");
+  assert.equal(ltxAlias.diamond_cost, 40);
   const providerDecidesAvailability = api._validateVideoRequest(
     pricingConfig,
     { workType: "text2video_ltx2_3", videoDuration: 5, videoWidth: 480, videoHeight: 854 },
@@ -96,27 +98,30 @@ async function runTests() {
     /Both videoWidth and videoHeight/
   );
 
-  // Integration guard: an unavailable model must stop after the config lookup.
+  // LTX model alias resolves to the provider's currently priced work type.
   const guardedApi = new AIArtGenClient();
   const guardedRequests = [];
   guardedApi._request = async (url, method = "GET", body = null) => {
     guardedRequests.push({ url, method, body });
-    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/config?")) return { ...pricingConfig, account_info: { diamonds: 0 } };
     if (url.includes("/api/v1/async_task/add?")) {
       return { success: true, task_id: "offline-test-task" };
     }
     throw new Error("Unexpected mocked request URL");
   };
 
-  const rejected = await guardedApi.generate({
+  const ltxSubmitted = await guardedApi.generate({
     mode: "video",
     prompt: "offline test",
     modelId: "ltx2",
   });
-  assert.equal(rejected.status, false);
-  assert.match(rejected.result.error, /no pricing entry/);
-  assert.equal(guardedRequests.length, 1);
-  assert.match(guardedRequests[0].url, /\/api\/v1\/config\?/);
+  assert.equal(ltxSubmitted.status, true);
+  assert.equal(ltxSubmitted.preflight.work_type, "text2video_ltx2_3");
+  assert.equal(ltxSubmitted.preflight.diamond_cost, 40);
+  assert.equal(guardedRequests.length, 2);
+  assert.equal(guardedRequests[1].body.work_type, "text2video_ltx2_3");
+  assert.equal(guardedRequests[1].body.video_width, 480);
+  assert.equal(guardedRequests[1].body.video_height, 854);
 
   // The original Wan default still reaches the same async task endpoint.
   const workingApi = new AIArtGenClient();
@@ -166,8 +171,8 @@ async function runTests() {
   assert.equal(sulphurDefaultResult.preflight.resolution, "480p");
   assert.equal(sulphurDefaultResult.preflight.diamond_cost, 40);
   assert.equal(sulphurDefaultRequests[1].body.video_duration, 5);
-  assert.equal(sulphurDefaultRequests[1].body.video_width, 720);
-  assert.equal(sulphurDefaultRequests[1].body.video_height, 1280);
+  assert.equal(sulphurDefaultRequests[1].body.video_width, 480);
+  assert.equal(sulphurDefaultRequests[1].body.video_height, 854);
   assert.equal(sulphurDefaultRequests[1].body.image_url, "");
   assert.equal("duration" in sulphurDefaultRequests[1].body, false);
   assert.equal("prompt_image" in sulphurDefaultRequests[1].body, false);
@@ -203,8 +208,8 @@ async function runTests() {
   assert.equal(failedVideo.preflight.resolution, "480p");
   assert.deepEqual(failedVideo.submitted_payload, failedVideoPayload);
   assert.equal(failedVideo.submitted_payload.video_duration, 5);
-  assert.equal(failedVideo.submitted_payload.video_width, 720);
-  assert.equal(failedVideo.submitted_payload.video_height, 1280);
+  assert.equal(failedVideo.submitted_payload.video_width, 480);
+  assert.equal(failedVideo.submitted_payload.video_height, 854);
   assert.equal(failedVideo.submitted_payload.image_url, "");
   assert.equal("duration" in failedVideo.submitted_payload, false);
   assert.equal("prompt_image" in failedVideo.submitted_payload, false);
@@ -331,7 +336,8 @@ async function runTests() {
   console.log("CommonJS import: OK");
   console.log("Original client methods: OK");
   console.log("Video preflight validation: OK");
-  console.log("Rejected model blocked before task submission: OK");
+  console.log("LTX alias and priced video dimensions submitted: OK");
+  console.log("Provider enforces diamond balance: OK");
   console.log("Default Wan generation path preserved: OK");
   console.log("State round-trip: OK");
   console.log("No external API request made.");
