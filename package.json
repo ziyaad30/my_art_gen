@@ -7,7 +7,7 @@
   "type": "commonjs",
   "scripts": {
     "test": "node test.js",
-    "test:live": "node test.js",
+    "test:live": "RUN_LIVE_TEST=1 node test.js",
     "dev": "netlify dev",
     "build": "node --check ai-art-gen.js && node --check netlify/functions/api.js"
   },
@@ -19,6 +19,6 @@
     "netlify-cli": "^23.0.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   }
 }
