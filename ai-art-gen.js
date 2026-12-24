@@ -620,6 +620,17 @@ class AIArtGenClient {
 
     if (hasResolutionPricing) {
       const explicitDimensions = params.videoWidth != null || params.videoHeight != null;
+      if (explicitDimensions && (params.videoWidth == null || params.videoHeight == null)) {
+        throw new Error("Both videoWidth and videoHeight must be provided together.");
+      }
+      if (
+        !Number.isFinite(videoWidth) ||
+        !Number.isFinite(videoHeight) ||
+        videoWidth <= 0 ||
+        videoHeight <= 0
+      ) {
+        throw new Error("videoWidth and videoHeight must be positive numbers.");
+      }
       const explicitResolution = params.videoResolution
         ? (String(params.videoResolution).endsWith("p")
           ? String(params.videoResolution)
