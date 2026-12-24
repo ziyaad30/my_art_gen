@@ -1,22 +1,14 @@
 "use strict";
 
 const HiAiClient = require("../../hi-ai");
-const { connectLambda, getStore } = require("@netlify/blobs");
+
+const HI_AI_STATUS_URL = "https://411804b27f.us.serverless.gateways.konggateway.com/api/video_generation";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
-
-const COMPLETED_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-function getCompletedStore() {
-  return getStore({
-    name: "hi-ai-completed-status",
-    consistency: "strong",
-  });
-}
 
 function send(statusCode, payload) {
   return {
@@ -51,31 +43,6 @@ function getRequestId(params, api) {
     ?? null;
 }
 
-function cacheKey(requestId) {
-  return `completed:${Buffer.from(String(requestId)).toString("base64url")}`;
-}
-
-async function readCompletedStatus(requestId) {
-  const store = getCompletedStore();
-  const key = cacheKey(requestId);
-  const cached = await store.get(key, { type: "json", consistency: "strong" });
-  if (!cached) return null;
-
-  if (!cached.saved_at || Date.now() - cached.saved_at > COMPLETED_CACHE_TTL_MS) {
-    await store.delete(key);
-    return null;
-  }
-
-  return cached.response;
-}
-
-async function saveCompletedStatus(requestId, response) {
-  await getCompletedStore().setJSON(cacheKey(requestId), {
-    saved_at: Date.now(),
-    response,
-  });
-}
-
 exports.handler = async function handler(event) {
   if (event.httpMethod === "OPTIONS") {
     return { statusCode: 204, headers: CORS_HEADERS, body: "" };
@@ -103,7 +70,36 @@ exports.handler = async function handler(event) {
   }
 
   const api = new HiAiClient();
+
   try {
+    if (action === "status") {
+      const requestId = getRequestId(params, api);
+      if (!requestId) {
+        return send(400, {
+          status: false,
+          action,
+          provider: "hi_ai",
+          error: "request_id is required (or pass the state returned by generate).",
+        });
+      }
+
+      // Do not poll Hi-AI from Netlify. Redirect the caller to the provider's
+      // actual status endpoint so the caller polls it directly.
+      const pollUrl = new URL(HI_AI_STATUS_URL);
+      pollUrl.searchParams.set("request_id", String(requestId));
+      pollUrl.searchParams.set("user_id", "0");
+
+      return {
+        statusCode: 302,
+        headers: {
+          Location: pollUrl.toString(),
+          "Cache-Control": "no-store",
+          ...CORS_HEADERS,
+        },
+        body: "",
+      };
+    }
+
     let response;
 
     if (action === "models") {
@@ -116,44 +112,15 @@ exports.handler = async function handler(event) {
           defaults: { videoDuration: 15, quality: "Premium", voice: true },
           status_completion_field: "video_url",
           polling_interval_seconds: 10,
+          status_polling: "redirects_directly_to_provider",
         },
         state: null,
       };
-    } else if (action === "generate") {
-      response = await api.generate(params);
     } else {
-      const requestId = getRequestId(params, api);
-      if (!requestId) {
-        throw new Error("request_id is required (or pass the state returned by generate).");
-      }
-
-      // This is a Functions v1 (Lambda-style) handler. connectLambda(event)
-      // supplies the Netlify Blobs context that v1 handlers do not receive
-      // automatically. It must run before getStore().
-      connectLambda(event);
-
-      // Check the site-wide cache before contacting Hi-AI. Once a completed
-      // URL is saved, all function instances return it without another poll.
-      const cached = await readCompletedStatus(requestId);
-      if (cached) {
-        response = cached;
-      } else {
-        response = await api.status({ ...params, request_id: requestId });
-        if (response.completed && response.result?.video_url) {
-          await saveCompletedStatus(requestId, response);
-        }
-      }
+      response = await api.generate(params);
     }
 
-    const payload = { action, ...response };
-
-    if (action === "status" && response.result) {
-      payload.video_url = response.result.video_url || null;
-      payload.frame_url = response.result.frame_url || null;
-      payload.frame_url_icon = response.result.frame_url_icon || null;
-    }
-
-    return send(response.status ? 200 : 502, payload);
+    return send(response.status ? 200 : 502, { action, ...response });
   } catch (error) {
     return send(502, {
       status: false,
