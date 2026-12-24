@@ -603,7 +603,8 @@ class AIArtGenClient {
       );
     }
 
-    const duration = Number(params.videoDuration || 5);
+    // Match the provider UI defaults: shortest duration and lowest priced resolution.
+    const duration = Number(params.videoDuration ?? params.duration ?? 5);
     const durationMultipliers = pricing.duration_multiplier || {};
     const hasDurationPricing = Object.keys(durationMultipliers).length > 0;
     if (hasDurationPricing && !Object.prototype.hasOwnProperty.call(durationMultipliers, String(duration))) {
@@ -631,10 +632,11 @@ class AIArtGenClient {
       ) {
         throw new Error("videoWidth and videoHeight must be positive numbers.");
       }
-      const explicitResolution = params.videoResolution
-        ? (String(params.videoResolution).endsWith("p")
-          ? String(params.videoResolution)
-          : `${params.videoResolution}p`)
+      const requestedResolution = params.videoResolution ?? params.resolution ?? null;
+      const explicitResolution = requestedResolution
+        ? (String(requestedResolution).endsWith("p")
+          ? String(requestedResolution)
+          : `${requestedResolution}p`)
         : null;
 
       const inferResolution = (width, height) => {
@@ -674,7 +676,36 @@ class AIArtGenClient {
           videoHeight = Math.max(2, Math.round((longestSide / ratio) / 2) * 2);
         }
       } else {
-        resolution = pricing.default_resolution || inferResolution(videoWidth, videoHeight);
+        // The provider UI starts at 480p. Do not silently default to 720p
+        // just because the internal fallback dimensions happen to be 720x1280.
+        const availableResolutions = Object.keys(resolutionMultipliers);
+        const lowestResolution = availableResolutions
+          .slice()
+          .sort((a, b) => {
+            const aValue = Number.parseInt(a, 10);
+            const bValue = Number.parseInt(b, 10);
+            return (Number.isFinite(aValue) ? aValue : Number.MAX_SAFE_INTEGER) -
+              (Number.isFinite(bValue) ? bValue : Number.MAX_SAFE_INTEGER);
+          })[0];
+        resolution = lowestResolution || pricing.default_resolution || inferResolution(videoWidth, videoHeight);
+
+        const longestSide = resolution === "480p" ? 854
+          : resolution === "720p" ? 1280
+          : resolution === "1080p" ? 1920
+          : null;
+        if (longestSide) {
+          const ratioParts = String(params.ratio || "9:16").split(":").map(Number);
+          const ratio = ratioParts.length === 2 && ratioParts.every(Number.isFinite) && ratioParts[1] !== 0
+            ? ratioParts[0] / ratioParts[1]
+            : 9 / 16;
+          if (ratio <= 1) {
+            videoHeight = longestSide;
+            videoWidth = Math.max(2, Math.round((longestSide * ratio) / 2) * 2);
+          } else {
+            videoWidth = longestSide;
+            videoHeight = Math.max(2, Math.round((longestSide / ratio) / 2) * 2);
+          }
+        }
       }
 
       if (!Object.prototype.hasOwnProperty.call(resolutionMultipliers, resolution)) {
