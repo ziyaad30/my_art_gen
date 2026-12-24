@@ -837,6 +837,9 @@ class AIArtGenClient {
       console.log(`[generate] Sending ${mode} task to ${url}`);
       const resp = await this._request(url, "POST", payload, {}, effectiveToken);
       console.log("[generate] Task submitted:", resp);
+      if (resp?.task_id) {
+        this.taskId = resp.task_id;
+      }
       const newState = this._buildState(effectiveToken);
       const status = resp?.success === true || !!resp?.task_id;
       return {
@@ -859,6 +862,8 @@ class AIArtGenClient {
   async status({ state, token, mode = "image", task_id, ...rest }) {
     console.log(`[status] Fetching status for ${mode} task ${task_id}`);
     try {
+      // Restore the original guest device identifiers before making the provider request.
+      if (state) this._applyState(state);
       if (!task_id && this.taskId) {
         task_id = this.taskId;
         console.log(`[status] Auto-loaded task_id from state: ${task_id}`);
@@ -866,6 +871,8 @@ class AIArtGenClient {
       if (!task_id) {
         throw new Error("task_id is required and not found in state");
       }
+      // Keep the checked task in the returned state for subsequent status calls.
+      this.taskId = task_id;
       const effectiveToken = this._getEffectiveToken(token, state);
       let url,
         method = "GET",
