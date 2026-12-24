@@ -849,11 +849,20 @@ class AIArtGenClient {
         ...(videoPreflight ? { preflight: videoPreflight } : {}),
       };
     } catch (err) {
-      console.error("[generate] Error:", err.message);
+      const providerError = {
+        message: err.message,
+        status: err.response?.status || null,
+        data: err.response?.data || null,
+        code: err.code || null,
+      };
+
+      console.error("[generate] Error:", JSON.stringify(providerError));
+
       return {
         status: false,
         result: {
           error: err.message,
+          provider_error: providerError,
         },
         state: null,
       };
