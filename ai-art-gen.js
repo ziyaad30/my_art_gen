@@ -438,8 +438,8 @@ class AIArtGenClient {
         image2video_sulphur: "enable_video_sulphur",
         text2video_ltx2_3: "enable_video_ltx_2_3",
         image2video_ltx2_3: "enable_video_ltx_2_3",
-        text2video_h3: "enable_h3",
-        image2video_h3: "enable_h3",
+        text2video_h3: "enable_video_h3",
+        image2video_h3: "enable_video_h3",
         text2video_10eros_v3: "enable_video_10eros_v3",
         image2video_10eros_v3: "enable_video_10eros_v3",
       };
@@ -487,7 +487,10 @@ class AIArtGenClient {
       });
 
       const pricedWorkTypes = new Set(Object.keys(costConfig));
-      const videoWorkTypeStatus = this.videoWorkTypes.map((workType) => {
+      // Show every work type the provider actually prices; do not hide models
+      // based on a client-side feature-flag interpretation.
+      const providerVideoWorkTypes = Object.keys(costConfig);
+      const videoWorkTypeStatus = providerVideoWorkTypes.map((workType) => {
         const featureFlag = featureFlagForWorkType[workType] || null;
         return {
           work_type: workType,
@@ -496,9 +499,7 @@ class AIArtGenClient {
           enabled: featureFlag ? functionFlags[featureFlag] === true : null,
           warning: !pricedWorkTypes.has(workType)
             ? "No pricing entry returned by provider"
-            : featureFlag && functionFlags[featureFlag] !== true
-              ? "Provider feature flag is disabled"
-              : null,
+            : null,
         };
       });
 
@@ -540,7 +541,7 @@ class AIArtGenClient {
           image_models: providerImageModels,
           local_image_models: localImageModels,
           video_engines: videoEngines,
-          video_work_types: this.videoWorkTypes,
+          video_work_types: providerVideoWorkTypes,
           video_work_type_status: videoWorkTypeStatus,
           video_pricing: videoPricing,
           video_durations: durationOptions,
@@ -595,12 +596,9 @@ class AIArtGenClient {
       text2video_10eros_v3: "enable_video_10eros_v3",
       image2video_10eros_v3: "enable_video_10eros_v3",
     };
-    const featureFlag = featureFlagForWorkType[requestedWorkType] || null;
-    if (featureFlag && featureFlags[featureFlag] !== true) {
-      throw new Error(
-        `Video workType '${requestedWorkType}' is disabled by provider feature flag '${featureFlag}'.`
-      );
-    }
+    // Feature flags are reported for diagnostics only. The provider is the
+    // authority on availability, so submit priced work types and let its API
+    // accept or reject the request.
 
     // Match the provider UI defaults: shortest duration and lowest priced resolution.
     const duration = Number(params.videoDuration ?? params.duration ?? 5);
