@@ -763,7 +763,8 @@ class AIArtGenClient {
       switch (mode) {
         case "image": {
           const modelId = rest.modelId || "flux2_klein_fast";
-          let workType = rest.workType;
+          // Accept both camelCase API parameters and snake_case provider-style parameters.
+          let workType = rest.workType || rest.work_type;
           if (!workType) {
             const model = this.imageModels.find(function (m) {
               return m.id === modelId;
