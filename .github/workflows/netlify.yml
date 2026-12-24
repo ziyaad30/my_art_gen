@@ -1,0 +1,37 @@
+name: Netlify Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          # No npm cache here: this repository currently has no committed lockfile.
+          # setup-node cache:npm fails before npm install when package-lock.json is absent.
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check JavaScript syntax
+        run: npm run build
+
+      - name: Run safe local tests
+        run: npm test
+
+      - name: Deploy to Netlify
+        if: success()
+        run: npx netlify deploy --build --prod --dir=public --functions=netlify/functions
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
