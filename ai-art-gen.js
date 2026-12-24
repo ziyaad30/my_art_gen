@@ -858,7 +858,8 @@ class AIArtGenClient {
             priority: 0,
             has_face: rest.hasFace || false,
             batch_size: 1,
-            steps: rest.steps || 40,
+            // Match the provider Android video client default; image generation remains at 40.
+            steps: rest.steps || 20,
             cfg_scale: rest.cfgScale || 7,
             is4k: rest.is4k || false,
             client_diamonds: diamonds,
