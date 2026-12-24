@@ -42,21 +42,38 @@ async function runTests() {
     },
   };
 
-  const sulphur480 = api._validateVideoRequest(
+  // Provider UI defaults: 5 seconds and the lowest available resolution (480p).
+  const sulphurDefault = api._validateVideoRequest(
     pricingConfig,
-    { workType: "text2video_sulphur", videoDuration: 5, videoWidth: 480, videoHeight: 854 },
+    { workType: "text2video_sulphur" },
     false
   );
-  assert.equal(sulphur480.diamond_cost, 40);
-  assert.equal(sulphur480.resolution, "480p");
-  assert.equal(sulphur480.diamonds_remaining_estimate, 10);
+  assert.equal(sulphurDefault.duration_seconds, 5);
+  assert.equal(sulphurDefault.resolution, "480p");
+  assert.equal(sulphurDefault.diamond_cost, 40);
+  assert.equal(sulphurDefault.video_width, 480);
+  assert.equal(sulphurDefault.video_height, 854);
+  assert.equal(sulphurDefault.diamonds_remaining_estimate, 10);
+
+  const sulphur10s = api._validateVideoRequest(
+    pricingConfig,
+    { workType: "text2video_sulphur", duration: 10 },
+    false
+  );
+  assert.equal(sulphur10s.duration_seconds, 10);
+  assert.equal(sulphur10s.resolution, "480p");
+  assert.equal(sulphur10s.diamond_cost, 80);
 
   const wan = api._validateVideoRequest(pricingConfig, { modelId: "wan2_2", videoDuration: 5 }, false);
   assert.equal(wan.work_type, "text2video_wan");
   assert.equal(wan.diamond_cost, 30);
 
   assert.throws(
-    () => api._validateVideoRequest(pricingConfig, { workType: "text2video_sulphur", videoDuration: 5 }, false),
+    () => api._validateVideoRequest(
+      { ...pricingConfig, account_info: { diamonds: 39 } },
+      { workType: "text2video_sulphur" },
+      false
+    ),
     /Insufficient diamonds/
   );
   assert.throws(
