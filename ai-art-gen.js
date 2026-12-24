@@ -596,6 +596,7 @@ class AIArtGenClient {
       text2video_10eros_v3: "enable_video_10eros_v3",
       image2video_10eros_v3: "enable_video_10eros_v3",
     };
+    const featureFlag = featureFlagForWorkType[requestedWorkType] || null;
     // Feature flags are reported for diagnostics only. The provider is the
     // authority on availability, so submit priced work types and let its API
     // accept or reject the request.
