@@ -50,11 +50,11 @@ exports.handler = async function handler(event) {
     const params = { ...query, ...body };
 
     const action = params.action;
-    if (!["config", "generate", "status", "result", "upload"].includes(action)) {
+    if (!["config", "models", "generate", "status", "result", "upload"].includes(action)) {
       return send(400, {
         status: false,
         error: "Invalid or missing action.",
-        valid_actions: ["config", "generate", "status", "result", "upload"],
+        valid_actions: ["config", "models", "generate", "status", "result", "upload"],
       });
     }
 
@@ -81,6 +81,13 @@ exports.handler = async function handler(event) {
     switch (action) {
       case "config":
         result = await api.getConfig({
+          state: params.state,
+          token: params.token || headerToken,
+        });
+        break;
+
+      case "models":
+        result = await api.listModels({
           state: params.state,
           token: params.token || headerToken,
         });
