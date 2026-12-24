@@ -771,6 +771,17 @@ class AIArtGenClient {
             });
             workType = model?.work_type || "text2img";
           }
+          const ratioParts = String(rest.ratio || "9:16").split(":").map(Number);
+          const ratio = ratioParts.length === 2 && ratioParts.every(Number.isFinite) && ratioParts[0] > 0 && ratioParts[1] > 0
+            ? ratioParts[0] / ratioParts[1]
+            : 9 / 16;
+          const imageLongSide = 1344;
+          const defaultImageWidth = ratio >= 1
+            ? imageLongSide
+            : Math.max(2, Math.round((imageLongSide * ratio) / 2) * 2);
+          const defaultImageHeight = ratio >= 1
+            ? Math.max(2, Math.round((imageLongSide / ratio) / 2) * 2)
+            : imageLongSide;
           payload = {
             device_id: this.deviceId,
             prompt: prompt,
@@ -778,8 +789,8 @@ class AIArtGenClient {
             negative_prompt: rest.negativePrompt || "",
             model_id: modelId,
             work_type: workType,
-            width: rest.width || 756,
-            height: rest.height || 1344,
+            width: rest.width || defaultImageWidth,
+            height: rest.height || defaultImageHeight,
             seed: rest.seed || Math.floor(Math.random() * 1e12),
             priority: 0,
             has_face: rest.hasFace || false,
