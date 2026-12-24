@@ -13,8 +13,12 @@ async function main() {
   console.log("AIArtGen CommonJS client check");
   console.log("CommonJS import: OK");
   console.log("Initial device ID:", api.deviceId);
-  console.log("Image models:", api.imageModels.length);
-  console.log("Video work types:", api.videoWorkTypes.length);
+  console.log("Image models in local catalog:", api.imageModels.length);
+  console.log("Video work types in local catalog:", api.videoWorkTypes.length);
+  console.log("\\nLOCAL IMAGE MODEL CATALOG");
+  console.table(api.imageModels.map(({ id, name, cost, work_type }) => ({ id, name, cost, work_type })));
+  console.log("\\nVIDEO WORK TYPES");
+  console.table(api.videoWorkTypes.map((work_type) => ({ work_type })));
 
   if (process.env.RUN_LIVE_TEST !== "1") {
     console.log("\nNo API request made.");
@@ -22,7 +26,7 @@ async function main() {
     return;
   }
 
-  const config = await api.getConfig({
+  const config = await api.listModels({
     token: process.env.AIARTGEN_TOKEN || undefined,
     state: process.env.AIARTGEN_STATE || undefined,
   });
