@@ -723,14 +723,15 @@ class AIArtGenClient {
     console.log(`[generate] Starting ${mode} generation with prompt: "${prompt}"`);
     try {
       if (state) this._applyState(state);
-      let effectiveToken = this._getEffectiveToken(token, state);
-      if (!effectiveToken) {
-        this.deviceId = this.genUUID();
-        this.adId = this.genUUID();
-        this.androidId = this.genAndroidId();
-        console.log("[generate] Guest mode: device IDs refreshed");
-        effectiveToken = null;
-      }
+      const effectiveToken = this._getEffectiveToken(token, state);
+
+      // Every generation is a new provider session. Keep the supplied state/token
+      // for authentication and status polling, but never reuse its device identity.
+      this.deviceId = this.genUUID();
+      this.adId = this.genUUID();
+      this.androidId = this.genAndroidId();
+      this.taskId = null;
+      console.log("[generate] New generation session: device IDs refreshed");
       console.log("[generate] Fetching account config...");
       const configUrl = `${this.hosts.config}/api/v1/config?${this._buildQuery({
         client_diamonds: 0,
