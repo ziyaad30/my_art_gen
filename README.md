@@ -15,7 +15,7 @@ npm test
 npm run dev
 ```
 
-The default test is local-only and makes no generation request. To opt into a live account-config request:
+The default test is local-only and makes no API request. It prints the bundled model/work-type catalog. The live test fetches config and attempts to discover model entries returned by the server. To opt into a live account-config request:
 
 PowerShell:
 ```powershell
@@ -23,10 +23,10 @@ $env:RUN_LIVE_TEST="1"
 node test.js
 ```
 
-Optional environment variables: `AIARTGEN_TOKEN`, `AIARTGEN_STATE`.
+Optional environment variables: `AIARTGEN_TOKEN`, `AIARTGEN_STATE`.\n\nTo inspect models through the Netlify Function, send `POST /api` with `{"action":"models"}`. The response separates models discovered in live config from the client-side catalog; the catalog is not proof that every entry is currently enabled by the server.
 
 ## Netlify endpoint
-Use `/.netlify/functions/api` or the `/api` redirect. Send JSON POST requests. Supported actions: `config`, `generate`, `status`, `result`, `upload`.
+Use `/.netlify/functions/api` or the `/api` redirect. Send JSON POST requests. Supported actions: `config`, `models`, `generate`, `status`, `result`, `upload`.
 
 Video-generation example:
 ```json
