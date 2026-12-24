@@ -80,10 +80,13 @@ async function runTests() {
     () => api._validateVideoRequest(pricingConfig, { modelId: "ltx2", videoDuration: 5 }, false),
     /no pricing entry/
   );
-  assert.throws(
-    () => api._validateVideoRequest(pricingConfig, { workType: "text2video_ltx2_3", videoDuration: 5, videoWidth: 480, videoHeight: 854 }, false),
-    /disabled by provider feature flag/
+  const providerDecidesAvailability = api._validateVideoRequest(
+    pricingConfig,
+    { workType: "text2video_ltx2_3", videoDuration: 5, videoWidth: 480, videoHeight: 854 },
+    false
   );
+  assert.equal(providerDecidesAvailability.diamond_cost, 40);
+  assert.equal(providerDecidesAvailability.feature_flag, "enable_video_ltx_2_3");
   assert.throws(
     () => api._validateVideoRequest(pricingConfig, { workType: "text2video_wan", videoDuration: 20 }, false),
     /Duration 20s is not supported/
