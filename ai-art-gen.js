@@ -7,7 +7,7 @@ const crypto = require("crypto");
 class AIArtGenClient {
   constructor() {
     this.appVersionCode = "831";
-    this.appVersionName = "8.3.1";
+    this.appVersionName = "9.6.1";
     this.platform = "android";
     this.deviceId = this.genUUID();
     this.adId = this.genUUID();
@@ -177,8 +177,8 @@ class AIArtGenClient {
             id: "ltx2",
             name: "LTX 2",
             work_types: {
-              text2video: "text2video_ltx2_3",
-              image2video: "image2video_ltx2_3",
+              text2video: "text2video_ltx2",
+              image2video: "image2video_ltx2",
             },
           },
         ],
@@ -265,13 +265,14 @@ class AIArtGenClient {
   }
   async _request(url, method = "GET", body = null, extraHeaders = {}, token = this.bearerToken) {
     console.log(`[request] ${method} ${url}`);
-    const userAgent = "Dart/3.11 (dart:io)";
+    const userAgent = `AIArtGen/${this.appVersionName} (${this.platform}; ${this.deviceId})`;
     const opts = {
       method: method,
       url: url,
       headers: {
         "User-Agent": userAgent,
         "Accept-Encoding": "gzip",
+        "X-Client-Version": this.appVersionName,
         ...(token && {
           Authorization: `Bearer ${token}`,
         }),
@@ -438,8 +439,8 @@ class AIArtGenClient {
         image2video_sulphur: "enable_video_sulphur",
         text2video_ltx2_3: "enable_video_ltx_2_3",
         image2video_ltx2_3: "enable_video_ltx_2_3",
-        text2video_h3: "enable_video_h3",
-        image2video_h3: "enable_video_h3",
+        text2video_h3: "enable_h3",
+        image2video_h3: "enable_h3",
         text2video_10eros_v3: "enable_video_10eros_v3",
         image2video_10eros_v3: "enable_video_10eros_v3",
       };
@@ -487,10 +488,7 @@ class AIArtGenClient {
       });
 
       const pricedWorkTypes = new Set(Object.keys(costConfig));
-      // Show every work type the provider actually prices; do not hide models
-      // based on a client-side feature-flag interpretation.
-      const providerVideoWorkTypes = Object.keys(costConfig);
-      const videoWorkTypeStatus = providerVideoWorkTypes.map((workType) => {
+      const videoWorkTypeStatus = this.videoWorkTypes.map((workType) => {
         const featureFlag = featureFlagForWorkType[workType] || null;
         return {
           work_type: workType,
@@ -499,7 +497,9 @@ class AIArtGenClient {
           enabled: featureFlag ? functionFlags[featureFlag] === true : null,
           warning: !pricedWorkTypes.has(workType)
             ? "No pricing entry returned by provider"
-            : null,
+            : featureFlag && functionFlags[featureFlag] !== true
+              ? "Provider feature flag is disabled"
+              : null,
         };
       });
 
@@ -541,7 +541,7 @@ class AIArtGenClient {
           image_models: providerImageModels,
           local_image_models: localImageModels,
           video_engines: videoEngines,
-          video_work_types: providerVideoWorkTypes,
+          video_work_types: this.videoWorkTypes,
           video_work_type_status: videoWorkTypeStatus,
           video_pricing: videoPricing,
           video_durations: durationOptions,
@@ -591,18 +591,19 @@ class AIArtGenClient {
       image2video_ltx2_3: "enable_video_ltx_2_3",
       text2video_10eros: "enable_video_10eros",
       image2video_10eros: "enable_video_10eros",
-      text2video_h3: "enable_video_h3",
-      image2video_h3: "enable_video_h3",
+      text2video_h3: "enable_h3",
+      image2video_h3: "enable_h3",
       text2video_10eros_v3: "enable_video_10eros_v3",
       image2video_10eros_v3: "enable_video_10eros_v3",
     };
     const featureFlag = featureFlagForWorkType[requestedWorkType] || null;
-    // Feature flags are reported for diagnostics only. The provider is the
-    // authority on availability, so submit priced work types and let its API
-    // accept or reject the request.
+    if (featureFlag && featureFlags[featureFlag] !== true) {
+      throw new Error(
+        `Video workType '${requestedWorkType}' is disabled by provider feature flag '${featureFlag}'.`
+      );
+    }
 
-    // Match the provider UI defaults: shortest duration and lowest priced resolution.
-    const duration = Number(params.videoDuration ?? params.duration ?? 5);
+    const duration = Number(params.videoDuration || 5);
     const durationMultipliers = pricing.duration_multiplier || {};
     const hasDurationPricing = Object.keys(durationMultipliers).length > 0;
     if (hasDurationPricing && !Object.prototype.hasOwnProperty.call(durationMultipliers, String(duration))) {
@@ -630,11 +631,10 @@ class AIArtGenClient {
       ) {
         throw new Error("videoWidth and videoHeight must be positive numbers.");
       }
-      const requestedResolution = params.videoResolution ?? params.resolution ?? null;
-      const explicitResolution = requestedResolution
-        ? (String(requestedResolution).endsWith("p")
-          ? String(requestedResolution)
-          : `${requestedResolution}p`)
+      const explicitResolution = params.videoResolution
+        ? (String(params.videoResolution).endsWith("p")
+          ? String(params.videoResolution)
+          : `${params.videoResolution}p`)
         : null;
 
       const inferResolution = (width, height) => {
@@ -674,36 +674,7 @@ class AIArtGenClient {
           videoHeight = Math.max(2, Math.round((longestSide / ratio) / 2) * 2);
         }
       } else {
-        // The provider UI starts at 480p. Do not silently default to 720p
-        // just because the internal fallback dimensions happen to be 720x1280.
-        const availableResolutions = Object.keys(resolutionMultipliers);
-        const lowestResolution = availableResolutions
-          .slice()
-          .sort((a, b) => {
-            const aValue = Number.parseInt(a, 10);
-            const bValue = Number.parseInt(b, 10);
-            return (Number.isFinite(aValue) ? aValue : Number.MAX_SAFE_INTEGER) -
-              (Number.isFinite(bValue) ? bValue : Number.MAX_SAFE_INTEGER);
-          })[0];
-        resolution = lowestResolution || pricing.default_resolution || inferResolution(videoWidth, videoHeight);
-
-        const longestSide = resolution === "480p" ? 854
-          : resolution === "720p" ? 1280
-          : resolution === "1080p" ? 1920
-          : null;
-        if (longestSide) {
-          const ratioParts = String(params.ratio || "9:16").split(":").map(Number);
-          const ratio = ratioParts.length === 2 && ratioParts.every(Number.isFinite) && ratioParts[1] !== 0
-            ? ratioParts[0] / ratioParts[1]
-            : 9 / 16;
-          if (ratio <= 1) {
-            videoHeight = longestSide;
-            videoWidth = Math.max(2, Math.round((longestSide * ratio) / 2) * 2);
-          } else {
-            videoWidth = longestSide;
-            videoHeight = Math.max(2, Math.round((longestSide / ratio) / 2) * 2);
-          }
-        }
+        resolution = pricing.default_resolution || inferResolution(videoWidth, videoHeight);
       }
 
       if (!Object.prototype.hasOwnProperty.call(resolutionMultipliers, resolution)) {
@@ -726,12 +697,15 @@ class AIArtGenClient {
       throw new Error(`Provider returned invalid pricing for video workType '${requestedWorkType}'.`);
     }
 
-    // Balance is diagnostic only. Submit the priced request and let the provider
-    // enforce the account balance and return its authoritative error if needed.
-    const rawDiamondsAvailable = providerConfig?.account_info?.diamonds;
-    const diamondsAvailable = Number.isFinite(Number(rawDiamondsAvailable))
-      ? Number(rawDiamondsAvailable)
-      : null;
+    const diamondsAvailable = Number(providerConfig?.account_info?.diamonds);
+    if (!Number.isFinite(diamondsAvailable)) {
+      throw new Error("Could not verify the available diamond balance; generation was not submitted.");
+    }
+    if (diamondsAvailable < diamondCost) {
+      throw new Error(
+        `Insufficient diamonds for '${requestedWorkType}': this request costs ${diamondCost}, but the account has ${diamondsAvailable}.`
+      );
+    }
 
     return {
       work_type: requestedWorkType,
@@ -747,19 +721,16 @@ class AIArtGenClient {
   }
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     console.log(`[generate] Starting ${mode} generation with prompt: "${prompt}"`);
-    let videoPreflight = null;
-    let submittedPayload = null;
     try {
       if (state) this._applyState(state);
-      const effectiveToken = this._getEffectiveToken(token, state);
-
-      // Every generation is a new provider session. Keep the supplied state/token
-      // for authentication and status polling, but never reuse its device identity.
-      this.deviceId = this.genUUID();
-      this.adId = this.genUUID();
-      this.androidId = this.genAndroidId();
-      this.taskId = null;
-      console.log("[generate] New generation session: device IDs refreshed");
+      let effectiveToken = this._getEffectiveToken(token, state);
+      if (!effectiveToken) {
+        this.deviceId = this.genUUID();
+        this.adId = this.genUUID();
+        this.androidId = this.genAndroidId();
+        console.log("[generate] Guest mode: device IDs refreshed");
+        effectiveToken = null;
+      }
       console.log("[generate] Fetching account config...");
       const configUrl = `${this.hosts.config}/api/v1/config?${this._buildQuery({
         client_diamonds: 0,
@@ -768,13 +739,14 @@ class AIArtGenClient {
       const diamonds = config?.account_info?.diamonds ?? 0;
       console.log(`[generate] Current diamonds: ${diamonds}`);
 
+      let videoPreflight = null;
       if (mode === "video") {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
-        rest.videoDuration = videoPreflight.duration_seconds;
-        // Submit the exact dimensions used to calculate the preflight price.
-        rest.videoWidth = videoPreflight.video_width;
-        rest.videoHeight = videoPreflight.video_height;
+        if (rest.videoResolution && rest.videoWidth == null && rest.videoHeight == null) {
+          rest.videoWidth = videoPreflight.video_width;
+          rest.videoHeight = videoPreflight.video_height;
+        }
         console.log(
           `[generate] Video preflight: ${videoPreflight.work_type}, ${videoPreflight.duration_seconds}s, ${videoPreflight.resolution || "provider default"}, ${videoPreflight.diamond_cost} diamonds`
         );
@@ -790,25 +762,13 @@ class AIArtGenClient {
       switch (mode) {
         case "image": {
           const modelId = rest.modelId || "flux2_klein_fast";
-          // Accept both camelCase API parameters and snake_case provider-style parameters.
-          let workType = rest.workType || rest.work_type;
+          let workType = rest.workType;
           if (!workType) {
             const model = this.imageModels.find(function (m) {
               return m.id === modelId;
             });
             workType = model?.work_type || "text2img";
           }
-          const ratioParts = String(rest.ratio || "9:16").split(":").map(Number);
-          const ratio = ratioParts.length === 2 && ratioParts.every(Number.isFinite) && ratioParts[0] > 0 && ratioParts[1] > 0
-            ? ratioParts[0] / ratioParts[1]
-            : 9 / 16;
-          const imageLongSide = 1344;
-          const defaultImageWidth = ratio >= 1
-            ? imageLongSide
-            : Math.max(2, Math.round((imageLongSide * ratio) / 2) * 2);
-          const defaultImageHeight = ratio >= 1
-            ? Math.max(2, Math.round((imageLongSide / ratio) / 2) * 2)
-            : imageLongSide;
           payload = {
             device_id: this.deviceId,
             prompt: prompt,
@@ -816,8 +776,8 @@ class AIArtGenClient {
             negative_prompt: rest.negativePrompt || "",
             model_id: modelId,
             work_type: workType,
-            width: rest.width || defaultImageWidth,
-            height: rest.height || defaultImageHeight,
+            width: rest.width || 756,
+            height: rest.height || 1344,
             seed: rest.seed || Math.floor(Math.random() * 1e12),
             priority: 0,
             has_face: rest.hasFace || false,
@@ -852,17 +812,19 @@ class AIArtGenClient {
             priority: 0,
             has_face: rest.hasFace || false,
             batch_size: 1,
-            // Match the provider Android video client default; image generation remains at 40.
-            steps: rest.steps || 20,
+            steps: rest.steps || 40,
             cfg_scale: rest.cfgScale || 7,
             is4k: rest.is4k || false,
             client_diamonds: diamonds,
             ratio: rest.ratio || "9:16",
             style: rest.style || "",
-            video_width: rest.videoWidth || 720,
-            video_height: rest.videoHeight || 1280,
+            video_width: rest.videoWidth || videoPreflight?.video_width || 720,
+            video_height: rest.videoHeight || videoPreflight?.video_height || 1280,
             video_duration: duration,
-            image_url: imageUrl || "",
+            duration: duration,
+            ...(imageUrl && {
+              prompt_image: imageUrl,
+            }),
           };
           endpoint = "/api/v1/async_task/add";
           hostKey = "async";
@@ -872,14 +834,6 @@ class AIArtGenClient {
           throw new Error(`Unsupported mode: ${mode}`);
       }
       const url = `${this.hosts[hostKey]}${endpoint}?${this._buildQuery()}`;
-      submittedPayload = payload;
-      if (mode === "video") {
-        console.log("[generate] Provider video request:", JSON.stringify({
-          endpoint: url,
-          payload: submittedPayload,
-          preflight: videoPreflight,
-        }));
-      }
       console.log(`[generate] Sending ${mode} task to ${url}`);
       const resp = await this._request(url, "POST", payload, {}, effectiveToken);
       console.log("[generate] Task submitted:", resp);
@@ -910,8 +864,6 @@ class AIArtGenClient {
           error: err.message,
           provider_error: providerError,
         },
-        ...(videoPreflight ? { preflight: videoPreflight } : {}),
-        ...(submittedPayload ? { submitted_payload: submittedPayload } : {}),
         state: null,
       };
     }
