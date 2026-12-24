@@ -199,6 +199,7 @@ async function runTests() {
   assert.equal(failedVideo.submitted_payload.video_duration, 5);
   assert.equal(failedVideo.submitted_payload.video_width, 480);
   assert.equal(failedVideo.submitted_payload.video_height, 854);
+  assert.equal(failedVideo.submitted_payload.steps, 20);
   assert.equal(failedVideo.result.provider_error.status, 402);
 
   // Image generation must preserve an explicitly supplied snake_case work_type.
