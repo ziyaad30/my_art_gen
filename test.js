@@ -127,6 +127,29 @@ async function runTests() {
   assert.equal(generatedState.task_id, "offline-test-task");
   assert.equal(generatedState.device_id, workingApi.deviceId);
 
+  // Image generation must preserve an explicitly supplied snake_case work_type.
+  const imageWorkTypeApi = new AIArtGenClient();
+  const imageWorkTypeRequests = [];
+  imageWorkTypeApi._request = async (url, method = "GET", body = null) => {
+    imageWorkTypeRequests.push({ url, method, body });
+    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/sync_task/add?")) {
+      return { success: true, task_id: "offline-image-task" };
+    }
+    throw new Error("Unexpected mocked request URL");
+  };
+  const imageWorkTypeResult = await imageWorkTypeApi.generate({
+    mode: "image",
+    prompt: "offline image test",
+    modelId: "krea2_turbo",
+    work_type: "zimg_text2img",
+    ratio: "16:9",
+  });
+  assert.equal(imageWorkTypeResult.status, true);
+  assert.equal(imageWorkTypeRequests.length, 2);
+  assert.equal(imageWorkTypeRequests[1].body.model_id, "krea2_turbo");
+  assert.equal(imageWorkTypeRequests[1].body.work_type, "zimg_text2img");
+
   // A new generation must rotate IDs even when its input state contains an
   // earlier device identity and an authentication token.
   const freshSessionApi = new AIArtGenClient();
