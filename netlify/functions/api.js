@@ -82,7 +82,17 @@ exports.handler = async function handler(event) {
       response = await api.status(params);
     }
 
-    return send(response.status ? 200 : 502, { action, ...response });
+    const payload = { action, ...response };
+
+    // Expose the provider's playable media URLs directly at the API top level.
+    // Keep result intact for backwards compatibility with existing clients.
+    if (action === "status" && response.result) {
+      payload.video_url = response.result.video_url || null;
+      payload.frame_url = response.result.frame_url || null;
+      payload.frame_url_icon = response.result.frame_url_icon || null;
+    }
+
+    return send(response.status ? 200 : 502, payload);
   } catch (error) {
     return send(502, {
       status: false,
