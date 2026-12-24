@@ -1,6 +1,7 @@
 "use strict";
 
 const HiAiClient = require("../../hi-ai");
+const { connectLambda, getStore } = require("@netlify/blobs");
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
@@ -8,11 +9,14 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
-// Netlify may reuse a warm function instance between requests. Keep completed
-// results in that instance so later polls never hit Hi-AI again.
 const COMPLETED_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const completedStatuses = new Map();
-const activeStatusPolls = new Map();
+
+function getCompletedStore() {
+  return getStore({
+    name: "hi-ai-completed-status",
+    consistency: "strong",
+  });
+}
 
 function send(statusCode, payload) {
   return {
@@ -47,46 +51,29 @@ function getRequestId(params, api) {
     ?? null;
 }
 
-function getCachedStatus(requestId) {
-  const cached = completedStatuses.get(String(requestId));
+function cacheKey(requestId) {
+  return `completed:${Buffer.from(String(requestId)).toString("base64url")}`;
+}
+
+async function readCompletedStatus(requestId) {
+  const store = getCompletedStore();
+  const key = cacheKey(requestId);
+  const cached = await store.get(key, { type: "json", consistency: "strong" });
   if (!cached) return null;
 
-  if (Date.now() - cached.savedAt > COMPLETED_CACHE_TTL_MS) {
-    completedStatuses.delete(String(requestId));
+  if (!cached.saved_at || Date.now() - cached.saved_at > COMPLETED_CACHE_TTL_MS) {
+    await store.delete(key);
     return null;
   }
 
   return cached.response;
 }
 
-function saveCompletedStatus(requestId, response) {
-  completedStatuses.set(String(requestId), {
-    savedAt: Date.now(),
+async function saveCompletedStatus(requestId, response) {
+  await getCompletedStore().setJSON(cacheKey(requestId), {
+    saved_at: Date.now(),
     response,
   });
-}
-
-async function getStatusOnce(api, params, requestId) {
-  const cached = getCachedStatus(requestId);
-  if (cached) return cached;
-
-  // Coalesce simultaneous polls for the same request in this warm instance.
-  const existingPoll = activeStatusPolls.get(String(requestId));
-  if (existingPoll) return existingPoll;
-
-  const poll = api.status({ ...params, request_id: requestId })
-    .then((response) => {
-      if (response.completed && response.result?.video_url) {
-        saveCompletedStatus(requestId, response);
-      }
-      return response;
-    })
-    .finally(() => {
-      activeStatusPolls.delete(String(requestId));
-    });
-
-  activeStatusPolls.set(String(requestId), poll);
-  return poll;
 }
 
 exports.handler = async function handler(event) {
@@ -139,7 +126,23 @@ exports.handler = async function handler(event) {
       if (!requestId) {
         throw new Error("request_id is required (or pass the state returned by generate).");
       }
-      response = await getStatusOnce(api, params, requestId);
+
+      // This is a Functions v1 (Lambda-style) handler. connectLambda(event)
+      // supplies the Netlify Blobs context that v1 handlers do not receive
+      // automatically. It must run before getStore().
+      connectLambda(event);
+
+      // Check the site-wide cache before contacting Hi-AI. Once a completed
+      // URL is saved, all function instances return it without another poll.
+      const cached = await readCompletedStatus(requestId);
+      if (cached) {
+        response = cached;
+      } else {
+        response = await api.status({ ...params, request_id: requestId });
+        if (response.completed && response.result?.video_url) {
+          await saveCompletedStatus(requestId, response);
+        }
+      }
     }
 
     const payload = { action, ...response };
