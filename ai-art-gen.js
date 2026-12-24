@@ -776,10 +776,10 @@ class AIArtGenClient {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
         rest.videoDuration = videoPreflight.duration_seconds;
-        if ((rest.videoResolution || rest.resolution) && rest.videoWidth == null && rest.videoHeight == null) {
-          rest.videoWidth = videoPreflight.video_width;
-          rest.videoHeight = videoPreflight.video_height;
-        }
+        // Always submit the exact dimensions used by preflight pricing.
+        // Otherwise the payload's 720x1280 fallback can override the 480p default.
+        rest.videoWidth = videoPreflight.video_width;
+        rest.videoHeight = videoPreflight.video_height;
         console.log(
           `[generate] Video preflight: ${videoPreflight.work_type}, ${videoPreflight.duration_seconds}s, ${videoPreflight.resolution || "provider default"}, ${videoPreflight.diamond_cost} diamonds`
         );
