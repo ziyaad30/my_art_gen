@@ -752,6 +752,8 @@ class AIArtGenClient {
   }
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     console.log(`[generate] Starting ${mode} generation with prompt: "${prompt}"`);
+    let videoPreflight = null;
+    let submittedPayload = null;
     try {
       if (state) this._applyState(state);
       const effectiveToken = this._getEffectiveToken(token, state);
@@ -771,7 +773,6 @@ class AIArtGenClient {
       const diamonds = config?.account_info?.diamonds ?? 0;
       console.log(`[generate] Current diamonds: ${diamonds}`);
 
-      let videoPreflight = null;
       if (mode === "video") {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
@@ -879,6 +880,14 @@ class AIArtGenClient {
           throw new Error(`Unsupported mode: ${mode}`);
       }
       const url = `${this.hosts[hostKey]}${endpoint}?${this._buildQuery()}`;
+      submittedPayload = payload;
+      if (mode === "video") {
+        console.log("[generate] Provider video request:", JSON.stringify({
+          endpoint: url,
+          payload: submittedPayload,
+          preflight: videoPreflight,
+        }));
+      }
       console.log(`[generate] Sending ${mode} task to ${url}`);
       const resp = await this._request(url, "POST", payload, {}, effectiveToken);
       console.log("[generate] Task submitted:", resp);
@@ -909,6 +918,8 @@ class AIArtGenClient {
           error: err.message,
           provider_error: providerError,
         },
+        ...(videoPreflight ? { preflight: videoPreflight } : {}),
+        ...(submittedPayload ? { submitted_payload: submittedPayload } : {}),
         state: null,
       };
     }
