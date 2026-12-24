@@ -163,8 +163,11 @@ async function runTests() {
   assert.equal(sulphurDefaultResult.preflight.resolution, "480p");
   assert.equal(sulphurDefaultResult.preflight.diamond_cost, 40);
   assert.equal(sulphurDefaultRequests[1].body.video_duration, 5);
-  assert.equal(sulphurDefaultRequests[1].body.video_width, 480);
-  assert.equal(sulphurDefaultRequests[1].body.video_height, 854);
+  assert.equal(sulphurDefaultRequests[1].body.video_width, 720);
+  assert.equal(sulphurDefaultRequests[1].body.video_height, 1280);
+  assert.equal(sulphurDefaultRequests[1].body.image_url, "");
+  assert.equal("duration" in sulphurDefaultRequests[1].body, false);
+  assert.equal("prompt_image" in sulphurDefaultRequests[1].body, false);
 
   const generatedState = workingApi.fromBase64(accepted.state);
   assert.equal(generatedState.task_id, "offline-test-task");
@@ -197,8 +200,11 @@ async function runTests() {
   assert.equal(failedVideo.preflight.resolution, "480p");
   assert.deepEqual(failedVideo.submitted_payload, failedVideoPayload);
   assert.equal(failedVideo.submitted_payload.video_duration, 5);
-  assert.equal(failedVideo.submitted_payload.video_width, 480);
-  assert.equal(failedVideo.submitted_payload.video_height, 854);
+  assert.equal(failedVideo.submitted_payload.video_width, 720);
+  assert.equal(failedVideo.submitted_payload.video_height, 1280);
+  assert.equal(failedVideo.submitted_payload.image_url, "");
+  assert.equal("duration" in failedVideo.submitted_payload, false);
+  assert.equal("prompt_image" in failedVideo.submitted_payload, false);
   assert.equal(failedVideo.submitted_payload.steps, 20);
   assert.equal(failedVideo.result.provider_error.status, 402);
 
