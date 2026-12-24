@@ -78,6 +78,7 @@ exports.handler = async function handler(event) {
   }
 
   const api = new AIArtGenClient();
+  const { action: ignoredAction, ...apiParams } = params;
 
   try {
     let response;
@@ -91,7 +92,7 @@ exports.handler = async function handler(event) {
             example: "/?action=generate&prompt=cute+cat",
           });
         }
-        response = await api.generate(params);
+        response = await api.generate(apiParams);
         break;
 
       case "status":
@@ -102,7 +103,7 @@ exports.handler = async function handler(event) {
             example: "/?action=status&mode=image&state=eyJhxxx&task_id=112233",
           });
         }
-        response = await api.status(params);
+        response = await api.status(apiParams);
         break;
     }
 
