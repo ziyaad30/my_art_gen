@@ -1,18 +1,14 @@
 {
   "name": "my-art-gen",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "AIArtGen API client and Netlify Functions app (CommonJS)",
-  "main": "ai-art-gen.js",
+  "description": "Hi-AI image-to-video API on Netlify Functions",
+  "main": "hi-ai.js",
   "type": "commonjs",
   "scripts": {
     "test": "node test.js",
     "dev": "netlify dev",
-    "build": "node --check ai-art-gen.js && node --check netlify/functions/api.js"
-  },
-  "dependencies": {
-    "axios": "^1.7.9",
-    "form-data": "^4.0.1"
+    "build": "node --check hi-ai.js && node --check netlify/functions/api.js"
   },
   "devDependencies": {
     "netlify-cli": "^23.0.0"
