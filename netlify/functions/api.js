@@ -42,9 +42,15 @@ exports.handler = async function handler(event) {
     };
   }
 
-  const query = event.queryStringParameters || {};
-  const body = event.httpMethod === "POST" ? parseBody(event) : {};
-  const params = { ...query, ...body };
+  let params;
+  try {
+    const query = event.queryStringParameters || {};
+    const body = event.httpMethod === "POST" ? parseBody(event) : {};
+    params = { ...query, ...body };
+  } catch (error) {
+    return send(400, { status: false, error: error.message });
+  }
+
   const action = params.action;
   const validActions = ["generate", "status"];
 
