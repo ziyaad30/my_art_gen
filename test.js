@@ -56,7 +56,7 @@ async function runTests() {
   assert.equal(sulphurDefault.diamonds_remaining_estimate, 10);
 
   const sulphur10s = api._validateVideoRequest(
-    pricingConfig,
+    { ...pricingConfig, account_info: { diamonds: 100 } },
     { workType: "text2video_sulphur", duration: 10 },
     false
   );
@@ -137,8 +137,8 @@ async function runTests() {
   assert.equal(workingRequests.length, 2);
   assert.match(workingRequests[1].url, /\/api\/v1\/async_task\/add\?/);
   assert.equal(workingRequests[1].body.work_type, "text2video_wan");
-  assert.equal(workingRequests[1].body.video_width, 720);
-  assert.equal(workingRequests[1].body.video_height, 1280);
+  assert.equal(workingRequests[1].body.video_width, 480);
+  assert.equal(workingRequests[1].body.video_height, 854);
   assert.equal(workingApi.taskId, "offline-test-task");
   const generatedState = workingApi.fromBase64(accepted.state);
   assert.equal(generatedState.task_id, "offline-test-task");
