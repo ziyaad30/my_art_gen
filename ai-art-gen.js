@@ -775,7 +775,8 @@ class AIArtGenClient {
       if (mode === "video") {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
-        if (rest.videoResolution && rest.videoWidth == null && rest.videoHeight == null) {
+        rest.videoDuration = videoPreflight.duration_seconds;
+        if ((rest.videoResolution || rest.resolution) && rest.videoWidth == null && rest.videoHeight == null) {
           rest.videoWidth = videoPreflight.video_width;
           rest.videoHeight = videoPreflight.video_height;
         }
