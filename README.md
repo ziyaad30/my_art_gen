@@ -34,15 +34,12 @@ Video-generation example:
   "action": "generate",
   "mode": "video",
   "prompt": "A golden retriever running across a green field",
-  "videoDuration": 5,
   "ratio": "16:9",
-  "videoWidth": 854,
-  "videoHeight": 480,
   "workType": "text2video_wan"
 }
 ```
 
-Keep the returned `state` for subsequent status/result requests. Do not expose bearer tokens in browser code; use trusted server-side environment variables or authorization forwarding.
+Video duration and dimensions are intentionally omitted unless explicitly supplied. The client no longer invents a duration default or sends both `duration` and `video_duration`. Add `videoDuration`, `videoWidth`, or `videoHeight` only when testing those fields.\n\nThe `models` action fetches live config and attempts to extract model-like entries. It also returns the upstream client's hardcoded catalogue separately; hardcoded entries are not proof of current server support.\n\nKeep the returned `state` for subsequent status/result requests. Do not expose bearer tokens in browser code; use trusted server-side environment variables or authorization forwarding.
 
 ## API behaviour
 - Guest generation refreshes device, ad, and Android IDs before config/generation calls, matching the upstream client.
