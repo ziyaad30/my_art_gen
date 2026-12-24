@@ -1,12 +1,19 @@
 "use strict";
 
 const HiAiClient = require("../../hi-ai");
+const { getStore } = require("@netlify/blobs");
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
   "Access-Control-Allow-Headers": "Content-Type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
+
+const COMPLETED_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const completedStore = getStore({
+  name: "hi-ai-completed-status",
+  consistency: "strong",
+});
 
 function send(statusCode, payload) {
   return {
@@ -32,6 +39,37 @@ function parseBody(event) {
   } catch (_) {
     throw new Error("Request body must be a JSON object.");
   }
+}
+
+function getRequestId(params, api) {
+  return params.request_id
+    ?? params.requestId
+    ?? api.decodeState(params.state)?.request_id
+    ?? null;
+}
+
+function cacheKey(requestId) {
+  return `completed:${Buffer.from(String(requestId)).toString("base64url")}`;
+}
+
+async function readCompletedStatus(requestId) {
+  const key = cacheKey(requestId);
+  const cached = await completedStore.get(key, { type: "json" });
+  if (!cached) return null;
+
+  if (!cached.saved_at || Date.now() - cached.saved_at > COMPLETED_CACHE_TTL_MS) {
+    await completedStore.delete(key);
+    return null;
+  }
+
+  return cached.response;
+}
+
+async function saveCompletedStatus(requestId, response) {
+  await completedStore.setJSON(cacheKey(requestId), {
+    saved_at: Date.now(),
+    response,
+  });
 }
 
 exports.handler = async function handler(event) {
@@ -63,6 +101,7 @@ exports.handler = async function handler(event) {
   const api = new HiAiClient();
   try {
     let response;
+
     if (action === "models") {
       response = {
         status: true,
@@ -79,13 +118,27 @@ exports.handler = async function handler(event) {
     } else if (action === "generate") {
       response = await api.generate(params);
     } else {
-      response = await api.status(params);
+      const requestId = getRequestId(params, api);
+      if (!requestId) {
+        throw new Error("request_id is required (or pass the state returned by generate).");
+      }
+
+      // Once a video URL has been observed, serve the saved result locally.
+      // This prevents every later client poll from contacting Hi-AI again.
+      const cached = await readCompletedStatus(requestId);
+      if (cached) {
+        response = cached;
+      } else {
+        response = await api.status({ ...params, request_id: requestId });
+        if (response.completed && response.result?.video_url) {
+          // Persist before responding so the next poll is guaranteed to be local.
+          await saveCompletedStatus(requestId, response);
+        }
+      }
     }
 
     const payload = { action, ...response };
 
-    // Expose the provider's playable media URLs directly at the API top level.
-    // Keep result intact for backwards compatibility with existing clients.
     if (action === "status" && response.result) {
       payload.video_url = response.result.video_url || null;
       payload.frame_url = response.result.frame_url || null;
