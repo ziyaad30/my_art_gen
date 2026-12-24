@@ -127,6 +127,42 @@ async function runTests() {
   assert.equal(generatedState.task_id, "offline-test-task");
   assert.equal(generatedState.device_id, workingApi.deviceId);
 
+  // A new generation must rotate IDs even when its input state contains an
+  // earlier device identity and an authentication token.
+  const freshSessionApi = new AIArtGenClient();
+  const staleState = freshSessionApi.toBase64({
+    device_id: "stale-device-id",
+    ad_id: "stale-ad-id",
+    android_id: "stale-android-id",
+    task_id: "still-running-old-task",
+    token: "test-auth-token",
+  });
+  const freshSessionRequests = [];
+  freshSessionApi._request = async (url, method = "GET", body = null, headers = {}, token = null) => {
+    freshSessionRequests.push({ url, method, body, token });
+    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/async_task/add?")) {
+      return { success: true, task_id: "new-session-task" };
+    }
+    throw new Error("Unexpected mocked request URL");
+  };
+  const freshSessionResult = await freshSessionApi.generate({
+    state: staleState,
+    mode: "video",
+    prompt: "new generation while previous task is running",
+    videoDuration: 5,
+  });
+  assert.equal(freshSessionResult.status, true);
+  assert.equal(freshSessionRequests.length, 2);
+  assert.equal(freshSessionRequests[0].token, "test-auth-token");
+  assert.notEqual(freshSessionApi.deviceId, "stale-device-id");
+  assert.notEqual(freshSessionApi.adId, "stale-ad-id");
+  assert.notEqual(freshSessionApi.androidId, "stale-android-id");
+  assert.equal(freshSessionRequests[1].body.device_id, freshSessionApi.deviceId);
+  const freshState = freshSessionApi.fromBase64(freshSessionResult.state);
+  assert.notEqual(freshState.device_id, "stale-device-id");
+  assert.equal(freshState.task_id, "new-session-task");
+
   // Status must restore the original guest device ID from the generation state.
   const statusApi = new AIArtGenClient();
   const originalDeviceId = "original-guest-device-id";
