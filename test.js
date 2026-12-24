@@ -150,6 +150,26 @@ async function runTests() {
   assert.equal(imageWorkTypeRequests[1].body.model_id, "krea2_turbo");
   assert.equal(imageWorkTypeRequests[1].body.work_type, "zimg_text2img");
 
+  // Image ratio must determine width/height, not just the ratio metadata field.
+  const imageRatioApi = new AIArtGenClient();
+  const imageRatioRequests = [];
+  imageRatioApi._request = async (url, method = "GET", body = null) => {
+    imageRatioRequests.push({ url, method, body });
+    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/sync_task/add?")) {
+      return { success: true, task_id: "offline-image-ratio-task" };
+    }
+    throw new Error("Unexpected mocked request URL");
+  };
+  const landscapeImage = await imageRatioApi.generate({
+    mode: "image", prompt: "landscape test", modelId: "krea2_turbo",
+    work_type: "zimg_text2img", ratio: "16:9",
+  });
+  assert.equal(landscapeImage.status, true);
+  assert.equal(imageRatioRequests[1].body.width, 1344);
+  assert.equal(imageRatioRequests[1].body.height, 756);
+  assert.equal(imageRatioRequests[1].body.ratio, "16:9");
+
   // A new generation must rotate IDs even when its input state contains an
   // earlier device identity and an authentication token.
   const freshSessionApi = new AIArtGenClient();
