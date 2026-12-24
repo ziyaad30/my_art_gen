@@ -14,6 +14,8 @@ class AIArtGenClient {
     this.androidId = this.genAndroidId();
     this.bearerToken = options.token || null;
     this.taskId = null;
+    this.verbose = options.verbose !== false;
+    this.lastConfig = null;
 
     this.hosts = {
       config: "https://config.production.aiartgen.net",
@@ -141,8 +143,28 @@ class AIArtGenClient {
     }).toString();
   }
 
+  _log(...args) {
+    if (this.verbose) console.log("[AIArtGen]", ...args);
+  }
+
+  _summarizeBody(body) {
+    if (!body) return null;
+    if (body instanceof FormData) return "[multipart/form-data]";
+    if (typeof body !== "object") return body;
+    const summary = { ...body };
+    if (summary.prompt) summary.prompt = String(summary.prompt).slice(0, 180) +
+      (String(summary.prompt).length > 180 ? "..." : "");
+    if (summary.prompt_translated) summary.prompt_translated = "[same as prompt]";
+    return summary;
+  }
+
   async _request(url, method = "GET", body = null, extraHeaders = {}, token = this.bearerToken) {
     const userAgent = "AIArtGen/" + this.appVersionName + " (" + this.platform + "; " + this.deviceId + ")";
+    const startedAt = Date.now();
+    this._log("REQUEST", method, url);
+    if (body) this._log("REQUEST BODY", this._summarizeBody(body));
+    this._log("AUTH", token ? "Bearer token attached (value hidden)" : "Guest / no bearer token");
+
     const options = {
       method,
       url,
@@ -167,10 +189,14 @@ class AIArtGenClient {
 
     try {
       const response = await axios(options);
+      this._log("RESPONSE", response.status, "in", Date.now() - startedAt + "ms");
+      this._log("RESPONSE DATA", response.data);
       return response.data;
     } catch (error) {
+      this._log("REQUEST FAILED", error.message, "after", Date.now() - startedAt + "ms");
       // Preserve the target API's response body; it is essential when diagnosing 4xx errors.
       if (error.response) {
+        this._log("HTTP ERROR BODY", error.response.status, error.response.data);
         const apiError = new Error(
           "HTTP " + error.response.status + ": " +
           (typeof error.response.data === "string"
@@ -290,6 +316,51 @@ class AIArtGenClient {
     }
   }
 
+  _discoverModels(config) {
+    const found = [];
+    const seen = new Set();
+    const visit = (value, path, depth) => {
+      if (!value || depth > 5) return;
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item, path, depth + 1);
+        return;
+      }
+      if (typeof value !== "object") return;
+      const id = value.id || value.model_id || value.modelId;
+      const name = value.name || value.title || value.display_name;
+      if (id && (name || /model/i.test(path))) {
+        const key = String(id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          found.push({ id: key, name: name || key, work_type: value.work_type || value.workType || null });
+        }
+      }
+      for (const [key, child] of Object.entries(value)) visit(child, key, depth + 1);
+    };
+    visit(config, "config", 0);
+    return found;
+  }
+
+  async listModels(options = {}) {
+    const configResult = await this.getConfig(options);
+    if (!configResult.status) return configResult;
+    const discovered = this._discoverModels(configResult.result);
+    const known = this.imageModels.map((model) => ({ ...model, source: "client catalog" }));
+    return {
+      status: true,
+      result: {
+        discovered,
+        known_image_models: known,
+        video_work_types: this.videoWorkTypes.slice(),
+        video_engines: this.videoEngines.map((engine) => ({ ...engine })),
+        note: discovered.length
+          ? "Discovered entries came from the live config response; the static list is only the client's catalog."
+          : "The live config response did not expose a recognizable model list. Static entries are not confirmation that the server currently supports them.",
+      },
+      state: configResult.state,
+    };
+  }
+
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     try {
       if (state) this._applyState(state);
@@ -305,8 +376,17 @@ class AIArtGenClient {
 
       const configUrl = this.hosts.config + "/api/v1/config?" +
         this._buildQuery({ client_diamonds: 0 });
+      this._log("GUEST IDS", {
+        device_id: this.deviceId,
+        ad_id: this.adId,
+        android_id: this.androidId,
+      });
+      this._log("FETCHING ACCOUNT CONFIG", configUrl);
       const config = await this._request(configUrl, "GET", null, {}, effectiveToken);
+      this.lastConfig = config;
       const diamonds = config?.account_info?.diamonds ?? 0;
+      this._log("ACCOUNT DIAMONDS", diamonds);
+      this._log("CONFIG MODEL DISCOVERY", this._discoverModels(config));
 
       let imageUrl = null;
       if (image) imageUrl = await this._uploadImage(image, effectiveToken);
@@ -314,6 +394,13 @@ class AIArtGenClient {
       let payload;
       let endpoint;
       let hostKey;
+
+      this._log("GENERATION INPUT", {
+        mode,
+        prompt_length: typeof prompt === "string" ? prompt.length : 0,
+        has_image: !!imageUrl,
+        supplied_options: Object.keys(rest),
+      });
 
       switch (mode) {
         case "image": {
@@ -390,6 +477,8 @@ class AIArtGenClient {
       }
 
       const url = this.hosts[hostKey] + endpoint + "?" + this._buildQuery();
+      this._log("FINAL TASK PAYLOAD", payload);
+      this._log("SUBMITTING TASK", { mode, work_type: payload.work_type, endpoint });
       const response = await this._request(url, "POST", payload, {}, effectiveToken);
       if (response?.task_id) this.taskId = response.task_id;
 
