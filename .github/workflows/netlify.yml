@@ -22,10 +22,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-          # No npm cache: this repository has no committed lockfile.
+
+      - name: Cache npm packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node20-npm-${{ hashFiles('package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node20-npm-
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --prefer-offline --no-audit --no-fund
 
       - name: Check JavaScript syntax
         run: npm run build
