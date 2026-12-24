@@ -52,7 +52,7 @@ exports.handler = async function handler(event) {
   }
 
   const action = params.action;
-  const validActions = ["generate", "status"];
+  const validActions = ["models", "generate", "status"];
 
   if (!action) {
     return send(400, {
@@ -84,6 +84,10 @@ exports.handler = async function handler(event) {
     let response;
 
     switch (action) {
+      case "models":
+        response = await api.getModels(apiParams);
+        break;
+
       case "generate":
         if (!params.prompt) {
           return send(400, {
