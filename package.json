@@ -10,9 +10,6 @@
     "dev": "netlify dev",
     "build": "node --check hi-ai.js && node --check netlify/functions/api.js"
   },
-  "dependencies": {
-    "@netlify/blobs": "^11.1.15"
-  },
   "devDependencies": {
     "netlify-cli": "^23.0.0"
   },
