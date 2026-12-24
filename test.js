@@ -15,9 +15,9 @@ async function main() {
   console.log("Initial device ID:", api.deviceId);
   console.log("Image models in local catalog:", api.imageModels.length);
   console.log("Video work types in local catalog:", api.videoWorkTypes.length);
-  console.log("\\nLOCAL IMAGE MODEL CATALOG");
+  console.log("\nLOCAL IMAGE MODEL CATALOG");
   console.table(api.imageModels.map(({ id, name, cost, work_type }) => ({ id, name, cost, work_type })));
-  console.log("\\nVIDEO WORK TYPES");
+  console.log("\nVIDEO WORK TYPES");
   console.table(api.videoWorkTypes.map((work_type) => ({ work_type })));
 
   if (process.env.RUN_LIVE_TEST !== "1") {
@@ -31,7 +31,7 @@ async function main() {
     state: process.env.AIARTGEN_STATE || undefined,
   });
 
-  console.log("\nCONFIG RESULT");
+  console.log("\nLIVE MODEL DISCOVERY RESULT");
   console.log(JSON.stringify(config, null, 2));
 
   if (!config.status) process.exitCode = 1;
