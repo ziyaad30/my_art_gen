@@ -19,39 +19,27 @@ async function fetchConfig(versionName) {
   if (!response.status) {
     throw new Error(`${versionName} config request failed: ${response.result?.error || "unknown error"}`);
   }
+  return response.result?.provider_config || {};
+}
 
-  const config = response.result?.provider_config || {};
-  return {
-    version: versionName,
-    status: response.status,
-    configKeys: Object.keys(config).sort(),
-    accountDiamonds: config.account_info?.diamonds ?? null,
-    imageModelCount: Array.isArray(config.image_models) ? config.image_models.length : null,
-    videoPricingCount: Object.keys(config.video_task_pricing || {}).length,
-    featureFlags: config.function_flags || config.feature_flags || {},
-  };
+function changedTopLevelKeys(a, b) {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...keys].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key])).sort();
 }
 
 async function main() {
   console.log("Read-only provider config comparison");
-  console.log("Same test device identifiers; versionCode remains 831.");
+  console.log("Same test identifiers; versionCode remains 831; no generation requests.");
+
   const baseline = await fetchConfig("8.3.1");
   const candidate = await fetchConfig("9.6.1");
+  const changed = changedTopLevelKeys(baseline, candidate);
 
-  console.log("\n8.3.1 baseline:");
-  console.log(JSON.stringify(baseline, null, 2));
-  console.log("\n9.6.1 candidate:");
-  console.log(JSON.stringify(candidate, null, 2));
-
-  const comparable = (value) => {
-    const copy = { ...value };
-    delete copy.version;
-    return JSON.stringify(copy);
-  };
-  console.log("\nComparison:");
-  console.log(comparable(baseline) === comparable(candidate)
-    ? "PASS: provider config responses match."
-    : "DIFFERENCE: provider config responses differ; review the fields above.");
+  console.log(`8.3.1 config keys: ${Object.keys(baseline).length}`);
+  console.log(`9.6.1 config keys: ${Object.keys(candidate).length}`);
+  console.log(changed.length
+    ? `DIFFERENCES in provider config fields: ${changed.join(", ")}`
+    : "PASS: provider config responses match.");
 }
 
 main().catch((error) => {
