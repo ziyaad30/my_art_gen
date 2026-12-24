@@ -404,17 +404,153 @@ class AIArtGenClient {
       );
       const newState = this._buildState(effectiveToken);
 
+      const providerImageGroups = [
+        ["generate_model_info", providerConfig?.generate_model_info?.models],
+        ["flux_model_info", providerConfig?.flux_model_info?.models],
+        ["hidream_qwen_model_info", providerConfig?.hidream_qwen_model_info?.models],
+      ];
+      const providerImageModels = [];
+      const seenImageModelIds = new Set();
+
+      for (const [group, models] of providerImageGroups) {
+        for (const model of Array.isArray(models) ? models : []) {
+          if (!model?.id || seenImageModelIds.has(model.id)) continue;
+          seenImageModelIds.add(model.id);
+          providerImageModels.push({
+            ...model,
+            source_group: group,
+            available: true,
+          });
+        }
+      }
+
+      const localImageModels = this.imageModels.map((model) => ({
+        ...model,
+        provider_available: seenImageModelIds.has(model.id),
+      }));
+
+      const costConfig = providerConfig?.async_task_cost_info?.costs || {};
+      const functionFlags = providerConfig?.function_config_info || {};
+      const durationOptions = this.videoDurations;
+      const resolutionOptions = this.videoResolutions;
+
+      const featureFlagForWorkType = {
+        text2video_sulphur: "enable_video_sulphur",
+        image2video_sulphur: "enable_video_sulphur",
+        text2video_ltx2_3: "enable_video_ltx_2_3",
+        image2video_ltx2_3: "enable_video_ltx_2_3",
+        text2video_h3: "enable_h3",
+        image2video_h3: "enable_h3",
+        text2video_10eros_v3: "enable_video_10eros_v3",
+        image2video_10eros_v3: "enable_video_10eros_v3",
+      };
+
+      const videoPricing = Object.entries(costConfig).map(([workType, pricing]) => {
+        const durationMultipliers = pricing?.duration_multiplier || {};
+        const resolutionMultipliers = pricing?.resolution_multiplier || {};
+        const durations = Object.keys(durationMultipliers).length
+          ? Object.keys(durationMultipliers).map(Number)
+          : [null];
+        const resolutions = Object.keys(resolutionMultipliers).length
+          ? Object.keys(resolutionMultipliers)
+          : [null];
+        const featureFlag = featureFlagForWorkType[workType];
+
+        const combinations = [];
+        for (const duration of durations) {
+          for (const resolution of resolutions) {
+            const durationMultiplier = duration === null
+              ? 1
+              : Number(durationMultipliers[String(duration)] ?? 1);
+            const resolutionMultiplier = resolution === null
+              ? 1
+              : Number(resolutionMultipliers[resolution] ?? 1);
+
+            combinations.push({
+              duration_seconds: duration,
+              resolution,
+              duration_multiplier: durationMultiplier,
+              resolution_multiplier: resolutionMultiplier,
+              diamond_cost: Number(pricing.base_cost) * durationMultiplier * resolutionMultiplier,
+            });
+          }
+        }
+
+        return {
+          work_type: workType,
+          base_cost: pricing.base_cost ?? null,
+          base_eta_seconds: pricing.base_eta ?? null,
+          default_resolution: pricing.default_resolution ?? null,
+          feature_flag: featureFlag || null,
+          enabled: featureFlag ? functionFlags[featureFlag] === true : null,
+          combinations,
+        };
+      });
+
+      const pricedWorkTypes = new Set(Object.keys(costConfig));
+      const videoWorkTypeStatus = this.videoWorkTypes.map((workType) => {
+        const featureFlag = featureFlagForWorkType[workType] || null;
+        return {
+          work_type: workType,
+          has_pricing: pricedWorkTypes.has(workType),
+          feature_flag: featureFlag,
+          enabled: featureFlag ? functionFlags[featureFlag] === true : null,
+          warning: !pricedWorkTypes.has(workType)
+            ? "No pricing entry returned by provider"
+            : featureFlag && functionFlags[featureFlag] !== true
+              ? "Provider feature flag is disabled"
+              : null,
+        };
+      });
+
+      const videoEngines = this.videoEngines.map((engine) => ({
+        ...engine,
+        text2video: videoWorkTypeStatus.find(
+          (item) => item.work_type === engine.work_types.text2video
+        ) || {
+          work_type: engine.work_types.text2video,
+          has_pricing: pricedWorkTypes.has(engine.work_types.text2video),
+          enabled: null,
+          warning: pricedWorkTypes.has(engine.work_types.text2video)
+            ? null
+            : "No pricing entry returned by provider",
+        },
+        image2video: videoWorkTypeStatus.find(
+          (item) => item.work_type === engine.work_types.image2video
+        ) || {
+          work_type: engine.work_types.image2video,
+          has_pricing: pricedWorkTypes.has(engine.work_types.image2video),
+          enabled: null,
+          warning: pricedWorkTypes.has(engine.work_types.image2video)
+            ? null
+            : "No pricing entry returned by provider",
+        },
+      }));
+
+      const warnings = [];
+      for (const item of videoWorkTypeStatus) {
+        if (item.warning) warnings.push({
+          work_type: item.work_type,
+          warning: item.warning,
+        });
+      }
+
       return {
         status: true,
         result: {
-          image_models: this.imageModels,
-          video_engines: this.videoEngines,
+          image_models: providerImageModels,
+          local_image_models: localImageModels,
+          video_engines: videoEngines,
           video_work_types: this.videoWorkTypes,
-          video_durations: this.videoDurations,
-          video_resolutions: this.videoResolutions,
+          video_work_type_status: videoWorkTypeStatus,
+          video_pricing: videoPricing,
+          video_durations: durationOptions,
+          video_resolutions: resolutionOptions,
+          feature_flags: functionFlags,
           diamonds: providerConfig?.account_info?.diamonds ?? null,
+          warnings,
           provider_config: providerConfig,
-          pricing_note: "Only image model costs are defined in the local client. Video costs are included only if the provider returns them in provider_config.",
+          pricing_note: "Image model costs and video task pricing are read from the provider configuration. Video diamond costs are calculated from base_cost × duration_multiplier × resolution_multiplier. A null enabled value means this client has no known feature-flag mapping for that work type.",
         },
         state: newState,
       };
