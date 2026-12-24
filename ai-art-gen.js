@@ -361,6 +361,54 @@ class AIArtGenClient {
     };
   }
 
+  _discoverModels(config) {
+    const found = [];
+    const seen = new Set();
+    const visit = (value, depth = 0) => {
+      if (!value || depth > 6) return;
+      if (Array.isArray(value)) {
+        for (const item of value) visit(item, depth + 1);
+        return;
+      }
+      if (typeof value !== "object") return;
+      const id = value.id || value.model_id || value.modelId;
+      const name = value.name || value.title || value.display_name;
+      if (id && (name || value.work_type || value.workType)) {
+        const key = String(id);
+        if (!seen.has(key)) {
+          seen.add(key);
+          found.push({
+            id:key,
+            name:name || key,
+            work_type:value.work_type || value.workType || null
+          });
+        }
+      }
+      for (const child of Object.values(value)) visit(child, depth + 1);
+    };
+    visit(config);
+    return found;
+  }
+
+  async listModels({ state, token } = {}) {
+    const config = await this.getConfig({ state, token });
+    if (!config.status) return config;
+    const discovered = this._discoverModels(config.result);
+    return {
+      status:true,
+      result:{
+        discovered_from_live_config:discovered,
+        local_image_catalog:this.imageModels.map(model=>({...model})),
+        local_video_work_types:this.videoWorkTypes.slice(),
+        local_video_engines:this.videoEngines.map(engine=>({...engine})),
+        note:discovered.length
+          ? "Live config contained recognizable model entries. The local catalogue is separate."
+          : "The live config did not expose a recognizable model list. Local entries are hardcoded client metadata, not proof of server availability."
+      },
+      state:config.state
+    };
+  }
+
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     try {
       if (state) this._applyState(state);
@@ -385,6 +433,10 @@ class AIArtGenClient {
       const config = await this._request(configUrl, "GET", null, {}, effectiveToken);
       this.lastConfig = config;
       const diamonds = config?.account_info?.diamonds ?? 0;
+      this.lastConfig = config;
+      this._log("CONFIG TOP-LEVEL KEYS", Object.keys(config || {}));
+      this._log("ACCOUNT INFO", config?.account_info || null);
+      this._log("LIVE MODEL CANDIDATES", this._discoverModels(config));
       this._log("ACCOUNT DIAMONDS", diamonds);
       this._log("CONFIG MODEL DISCOVERY", this._discoverModels(config));
 
@@ -440,8 +492,6 @@ class AIArtGenClient {
         case "video": {
           const workType = rest.workType ||
             (imageUrl ? "image2video_wan" : "text2video_wan");
-          const duration = rest.videoDuration || 5;
-
           payload = {
             device_id: this.deviceId,
             prompt,
@@ -449,24 +499,23 @@ class AIArtGenClient {
             negative_prompt: rest.negativePrompt || "",
             model_id: "static",
             work_type: workType,
-            width: 1024,
-            height: 1024,
-            seed: rest.seed || Math.floor(Math.random() * 1e12),
+            seed: rest.seed ?? Math.floor(Math.random() * 1e12),
             priority: 0,
             has_face: rest.hasFace || false,
             batch_size: 1,
-            steps: rest.steps || 40,
-            cfg_scale: rest.cfgScale || 7,
-            is4k: rest.is4k || false,
             client_diamonds: diamonds,
             ratio: rest.ratio || "9:16",
             style: rest.style || "",
-            video_width: rest.videoWidth || 720,
-            video_height: rest.videoHeight || 1280,
-            video_duration: duration,
-            duration,
             ...(imageUrl ? { prompt_image: imageUrl } : {}),
           };
+
+          // Video dimensions/duration are optional diagnostics, not assumed defaults.
+          // The upstream source sends both "duration" and "video_duration" without
+          // demonstrating that both are required. We send only explicitly requested
+          // video fields, and only the video_duration key.
+          if (rest.videoWidth !== undefined) payload.video_width = rest.videoWidth;
+          if (rest.videoHeight !== undefined) payload.video_height = rest.videoHeight;
+          if (rest.videoDuration !== undefined) payload.video_duration = rest.videoDuration;
           endpoint = "/api/v1/async_task/add";
           hostKey = "async";
           break;
@@ -476,6 +525,8 @@ class AIArtGenClient {
           throw new Error("Unsupported mode: " + mode);
       }
 
+      this._log("FINAL TASK PAYLOAD", payload);
+      this._log("TASK ROUTING", { mode, host:this.hosts[hostKey], endpoint, work_type:payload.work_type });
       const url = this.hosts[hostKey] + endpoint + "?" + this._buildQuery();
       this._log("FINAL TASK PAYLOAD", payload);
       this._log("SUBMITTING TASK", { mode, work_type: payload.work_type, endpoint });
