@@ -1,0 +1,26 @@
+name: Android version compatibility test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - test/android-9.6.1-version
+    paths:
+      - "ai-art-gen.js"
+      - "test-version-compat.js"
+      - ".github/workflows/version-compat.yml"
+
+jobs:
+  compare-provider-config:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out test branch
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install runtime dependencies
+        run: npm install --no-save --omit=dev axios form-data
+      - name: Compare 8.3.1 and 9.6.1 provider config
+        run: node test-version-compat.js
