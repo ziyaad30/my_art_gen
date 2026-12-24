@@ -1,13 +1,20 @@
 # My Art Gen
 
-CommonJS AIArtGen API client with a Netlify Function wrapper.
+A CommonJS / Netlify Functions port of the original AIArtGen client.
 
-## Runtime
-- CommonJS: `require()` and `module.exports`
-- Node.js 18+
-- Netlify Functions
+## Porting rule
 
-## Install and run locally
+The client implementation in `ai-art-gen.js` is copied from the original
+`src/pages/api/ai/ai-art-gen.js` class. Its request payloads, defaults,
+device-ID handling, headers, endpoints, state handling, and response handling
+are kept unchanged. The only client-file adaptation is the CommonJS import and
+export required by this repository.
+
+No alternative payload defaults or extra client-side model/config discovery
+logic is added.
+
+## Install and run
+
 ```bash
 npm install
 npm run build
@@ -15,34 +22,40 @@ npm test
 npm run dev
 ```
 
-The default test is local-only and makes no API request. It prints the bundled model/work-type catalog. The live test fetches config and attempts to discover model entries returned by the server. To opt into a live account-config request:
-
-PowerShell:
-```powershell
-$env:RUN_LIVE_TEST="1"
-node test.js
-```
-
-Optional environment variables: `AIARTGEN_TOKEN`, `AIARTGEN_STATE`.\n\nTo inspect models through the Netlify Function, send `POST /api` with `{"action":"models"}`. The response separates models discovered in live config from the client-side catalog; the catalog is not proof that every entry is currently enabled by the server.
+`npm test` performs local checks only. It does not call the upstream API or
+spend diamonds.
 
 ## Netlify endpoint
-Use `/.netlify/functions/api` or the `/api` redirect. Send JSON POST requests. Supported actions: `config`, `models`, `generate`, `status`, `result`, `upload`.
 
-Video-generation example:
+The function is available at `/.netlify/functions/api` and through the
+`/api` redirect.
+
+The original API actions are supported:
+
+- `generate`
+- `status`
+
+Requests can use GET query parameters or a JSON POST body.
+
+### Generate video
+
 ```json
 {
   "action": "generate",
   "mode": "video",
-  "prompt": "A golden retriever running across a green field",
-  "ratio": "16:9",
-  "workType": "text2video_wan"
+  "prompt": "A golden retriever running across a green grassy field",
+  "workType": "text2video_sulphur",
+  "videoDuration": 5,
+  "videoWidth": 480,
+  "videoHeight": 854,
+  "ratio": "9:16"
 }
 ```
 
-Video duration and dimensions are intentionally omitted unless explicitly supplied. The client no longer invents a duration default or sends both `duration` and `video_duration`. Add `videoDuration`, `videoWidth`, or `videoHeight` only when testing those fields.\n\nThe `models` action fetches live config and attempts to extract model-like entries. It also returns the upstream client's hardcoded catalogue separately; hardcoded entries are not proof of current server support.\n\nKeep the returned `state` for subsequent status/result requests. Do not expose bearer tokens in browser code; use trusted server-side environment variables or authorization forwarding.
+The video request payload uses the same defaults and fields as the original
+client, including `width`, `height`, `steps`, `cfg_scale`, `is4k`,
+`video_width`, `video_height`, `video_duration`, and `duration`.
 
-## API behaviour
-- Guest generation refreshes device, ad, and Android IDs before config/generation calls, matching the upstream client.
-- Config uses `client_diamonds=0`.
-- HTTP errors preserve the target API response body and status, making 402 responses diagnosable.
-- Rejected requests are never reported as successful.
+Keep the returned `state` and pass it to the `status` action when checking a
+task. The Netlify function is only an HTTP adapter; it does not change the
+upstream client's generation logic.
