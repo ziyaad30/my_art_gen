@@ -2,12 +2,19 @@
 
 const AIArtGenClient = require("../../ai-art-gen");
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
 function send(statusCode, payload) {
   return {
     statusCode,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
+      ...CORS_HEADERS,
     },
     body: JSON.stringify(payload),
   };
@@ -15,10 +22,11 @@ function send(statusCode, payload) {
 
 function parseBody(event) {
   if (!event.body) return {};
+  const raw = event.isBase64Encoded
+    ? Buffer.from(event.body, "base64").toString("utf8")
+    : event.body;
+
   try {
-    const raw = event.isBase64Encoded
-      ? Buffer.from(event.body, "base64").toString("utf8")
-      : event.body;
     return JSON.parse(raw);
   } catch (_) {
     throw new Error("Request body must contain valid JSON.");
@@ -29,114 +37,87 @@ exports.handler = async function handler(event) {
   if (event.httpMethod === "OPTIONS") {
     return {
       statusCode: 204,
-      headers: {
-        "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization",
-        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      },
+      headers: CORS_HEADERS,
       body: "",
     };
   }
 
-  const corsHeaders = {
-    "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  };
+  const query = event.queryStringParameters || {};
+  const body = event.httpMethod === "POST" ? parseBody(event) : {};
+  const params = { ...query, ...body };
+  const action = params.action;
+  const validActions = ["generate", "status"];
+
+  if (!action) {
+    return send(400, {
+      status: false,
+      error: "Parameter 'action' wajib diisi.",
+      available_actions: validActions,
+      usage: {
+        method: "GET / POST",
+        examples: {
+          generate: "/?action=generate&prompt=cute+cat",
+          status: "/?action=status&mode=image&task_id=112233&state=eyJhxxx",
+        },
+      },
+    });
+  }
+
+  if (!validActions.includes(action)) {
+    return send(400, {
+      status: false,
+      error: `Action tidak valid: '${action}'.`,
+      valid_actions: validActions,
+    });
+  }
+
+  const api = new AIArtGenClient();
 
   try {
-    const query = event.queryStringParameters || {};
-    const body = event.httpMethod === "POST" ? parseBody(event) : {};
-    const params = { ...query, ...body };
-
-    const action = params.action;
-    if (!["config", "models", "generate", "status", "result", "upload"].includes(action)) {
-      return send(400, {
-        status: false,
-        error: "Invalid or missing action.",
-        valid_actions: ["config", "models", "generate", "status", "result", "upload"],
-      });
-    }
-
-    if (action === "generate" && (!params.prompt || !String(params.prompt).trim())) {
-      return send(400, { status: false, error: "prompt is required for generate." });
-    }
-
-    if (["status", "result"].includes(action) && !params.task_id && !params.state) {
-      return send(400, { status: false, error: "task_id or a valid state is required." });
-    }
-
-    if (action === "upload" && !params.image) {
-      return send(400, { status: false, error: "image is required for upload." });
-    }
-
-    const authorization = event.headers?.authorization || event.headers?.Authorization;
-    const headerToken = authorization && authorization.startsWith("Bearer ")
-      ? authorization.slice(7)
-      : undefined;
-
-    const api = new AIArtGenClient({ token: params.token || headerToken });
-    let result;
+    let response;
 
     switch (action) {
-      case "config":
-        result = await api.getConfig({
-          state: params.state,
-          token: params.token || headerToken,
-        });
-        break;
-
-      case "models":
-        result = await api.listModels({
-          state: params.state,
-          token: params.token || headerToken,
-        });
-        break;
-
       case "generate":
-        result = await api.generate({
-          ...params,
-          token: params.token || headerToken,
-          mode: params.mode || "image",
-        });
+        if (!params.prompt) {
+          return send(400, {
+            status: false,
+            error: "Parameter 'prompt' wajib diisi untuk action 'generate'.",
+            example: "/?action=generate&prompt=cute+cat",
+          });
+        }
+        response = await api.generate(params);
         break;
 
       case "status":
-        result = await api.status({
-          ...params,
-          token: params.token || headerToken,
-          mode: params.mode || "image",
-        });
-        break;
-
-      case "result":
-        result = await api.getResult({
-          ...params,
-          token: params.token || headerToken,
-          mode: params.mode || "image",
-        });
-        break;
-
-      case "upload":
-        result = await api.uploadImage({
-          ...params,
-          token: params.token || headerToken,
-        });
+        if (!params.state) {
+          return send(400, {
+            status: false,
+            error: "Parameter 'state' wajib diisi untuk action 'status'.",
+            example: "/?action=status&mode=image&state=eyJhxxx&task_id=112233",
+          });
+        }
+        response = await api.status(params);
         break;
     }
 
-    const httpStatus = result.status
-      ? 200
-      : (result.result?.http_status || 502);
+    if (!response) {
+      return send(502, {
+        status: false,
+        action,
+        error: "Tidak ada respons. Coba lagi nanti.",
+      });
+    }
 
-    return {
-      ...send(httpStatus, { action, ...result }),
-      headers: { ...send(httpStatus, {}).headers, ...corsHeaders },
-    };
+    return send(200, {
+      status: true,
+      action,
+      ...response,
+    });
   } catch (error) {
-    return {
-      ...send(400, { status: false, error: error.message }),
-      headers: { ...send(400, {}).headers, ...corsHeaders },
-    };
+    return send(500, {
+      status: false,
+      message: "Terjadi kesalahan internal pada server atau target website.",
+      error: error.message || "Unknown Error",
+    });
   }
 };
