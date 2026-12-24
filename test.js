@@ -170,6 +170,37 @@ async function runTests() {
   assert.equal(generatedState.task_id, "offline-test-task");
   assert.equal(generatedState.device_id, workingApi.deviceId);
 
+  // Provider failures must retain the exact video preflight and submitted payload.
+  const failedVideoApi = new AIArtGenClient();
+  let failedVideoPayload;
+  failedVideoApi._request = async (url, method = "GET", body = null) => {
+    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/async_task/add?")) {
+      failedVideoPayload = body;
+      const error = new Error("Request failed with status code 402");
+      error.response = {
+        status: 402,
+        data: { detail: "Insufficient diamonds. Required: 80, Available: 50" },
+      };
+      throw error;
+    }
+    throw new Error("Unexpected mocked request URL");
+  };
+  const failedVideo = await failedVideoApi.generate({
+    mode: "video",
+    prompt: "offline provider rejection test",
+    workType: "text2video_sulphur",
+  });
+  assert.equal(failedVideo.status, false);
+  assert.equal(failedVideo.preflight.diamond_cost, 40);
+  assert.equal(failedVideo.preflight.duration_seconds, 5);
+  assert.equal(failedVideo.preflight.resolution, "480p");
+  assert.deepEqual(failedVideo.submitted_payload, failedVideoPayload);
+  assert.equal(failedVideo.submitted_payload.video_duration, 5);
+  assert.equal(failedVideo.submitted_payload.video_width, 480);
+  assert.equal(failedVideo.submitted_payload.video_height, 854);
+  assert.equal(failedVideo.result.provider_error.status, 402);
+
   // Image generation must preserve an explicitly supplied snake_case work_type.
   const imageWorkTypeApi = new AIArtGenClient();
   const imageWorkTypeRequests = [];
