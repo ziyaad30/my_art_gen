@@ -137,9 +137,35 @@ async function runTests() {
   assert.equal(workingRequests.length, 2);
   assert.match(workingRequests[1].url, /\/api\/v1\/async_task\/add\?/);
   assert.equal(workingRequests[1].body.work_type, "text2video_wan");
-  assert.equal(workingRequests[1].body.video_width, 480);
-  assert.equal(workingRequests[1].body.video_height, 854);
+  assert.equal(workingRequests[1].body.video_width, 720);
+  assert.equal(workingRequests[1].body.video_height, 1280);
   assert.equal(workingApi.taskId, "offline-test-task");
+
+  // Sulphur with omitted duration/resolution must submit the same 5s/480p
+  // settings that preflight priced at 40 diamonds.
+  const sulphurDefaultApi = new AIArtGenClient();
+  const sulphurDefaultRequests = [];
+  sulphurDefaultApi._request = async (url, method = "GET", body = null) => {
+    sulphurDefaultRequests.push({ url, method, body });
+    if (url.includes("/api/v1/config?")) return pricingConfig;
+    if (url.includes("/api/v1/async_task/add?")) {
+      return { success: true, task_id: "offline-sulphur-task" };
+    }
+    throw new Error("Unexpected mocked request URL");
+  };
+  const sulphurDefaultResult = await sulphurDefaultApi.generate({
+    mode: "video",
+    prompt: "offline Sulphur default test",
+    workType: "text2video_sulphur",
+  });
+  assert.equal(sulphurDefaultResult.status, true);
+  assert.equal(sulphurDefaultResult.preflight.duration_seconds, 5);
+  assert.equal(sulphurDefaultResult.preflight.resolution, "480p");
+  assert.equal(sulphurDefaultResult.preflight.diamond_cost, 40);
+  assert.equal(sulphurDefaultRequests[1].body.video_duration, 5);
+  assert.equal(sulphurDefaultRequests[1].body.video_width, 480);
+  assert.equal(sulphurDefaultRequests[1].body.video_height, 854);
+
   const generatedState = workingApi.fromBase64(accepted.state);
   assert.equal(generatedState.task_id, "offline-test-task");
   assert.equal(generatedState.device_id, workingApi.deviceId);
