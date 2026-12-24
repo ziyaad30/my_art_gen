@@ -96,3 +96,4 @@ the provider remains authoritative for the final task acceptance and charge.
 
 Keep the returned `state` and pass it to the `status` action when checking a
 task.
+==============================================================================
