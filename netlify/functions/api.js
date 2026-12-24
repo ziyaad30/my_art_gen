@@ -1,7 +1,6 @@
 "use strict";
 
 const HiAiClient = require("../../hi-ai");
-const { getStore } = require("@netlify/blobs");
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": process.env.ALLOWED_ORIGIN || "*",
@@ -9,14 +8,11 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
+// Netlify may reuse a warm function instance between requests. Keep completed
+// results in that instance so later polls never hit Hi-AI again.
 const COMPLETED_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-function getCompletedStore() {
-  return getStore({
-    name: "hi-ai-completed-status",
-    consistency: "strong",
-  });
-}
+const completedStatuses = new Map();
+const activeStatusPolls = new Map();
 
 function send(statusCode, payload) {
   return {
@@ -51,29 +47,46 @@ function getRequestId(params, api) {
     ?? null;
 }
 
-function cacheKey(requestId) {
-  return `completed:${Buffer.from(String(requestId)).toString("base64url")}`;
-}
-
-async function readCompletedStatus(requestId) {
-  const store = getCompletedStore();
-  const key = cacheKey(requestId);
-  const cached = await store.get(key, { type: "json" });
+function getCachedStatus(requestId) {
+  const cached = completedStatuses.get(String(requestId));
   if (!cached) return null;
 
-  if (!cached.saved_at || Date.now() - cached.saved_at > COMPLETED_CACHE_TTL_MS) {
-    await store.delete(key);
+  if (Date.now() - cached.savedAt > COMPLETED_CACHE_TTL_MS) {
+    completedStatuses.delete(String(requestId));
     return null;
   }
 
   return cached.response;
 }
 
-async function saveCompletedStatus(requestId, response) {
-  await getCompletedStore().setJSON(cacheKey(requestId), {
-    saved_at: Date.now(),
+function saveCompletedStatus(requestId, response) {
+  completedStatuses.set(String(requestId), {
+    savedAt: Date.now(),
     response,
   });
+}
+
+async function getStatusOnce(api, params, requestId) {
+  const cached = getCachedStatus(requestId);
+  if (cached) return cached;
+
+  // Coalesce simultaneous polls for the same request in this warm instance.
+  const existingPoll = activeStatusPolls.get(String(requestId));
+  if (existingPoll) return existingPoll;
+
+  const poll = api.status({ ...params, request_id: requestId })
+    .then((response) => {
+      if (response.completed && response.result?.video_url) {
+        saveCompletedStatus(requestId, response);
+      }
+      return response;
+    })
+    .finally(() => {
+      activeStatusPolls.delete(String(requestId));
+    });
+
+  activeStatusPolls.set(String(requestId), poll);
+  return poll;
 }
 
 exports.handler = async function handler(event) {
@@ -126,19 +139,7 @@ exports.handler = async function handler(event) {
       if (!requestId) {
         throw new Error("request_id is required (or pass the state returned by generate).");
       }
-
-      // Once a video URL has been observed, serve the saved result locally.
-      // This prevents every later client poll from contacting Hi-AI again.
-      const cached = await readCompletedStatus(requestId);
-      if (cached) {
-        response = cached;
-      } else {
-        response = await api.status({ ...params, request_id: requestId });
-        if (response.completed && response.result?.video_url) {
-          // Persist before responding so the next poll is guaranteed to be local.
-          await saveCompletedStatus(requestId, response);
-        }
-      }
+      response = await getStatusOnce(api, params, requestId);
     }
 
     const payload = { action, ...response };
