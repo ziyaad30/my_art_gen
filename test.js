@@ -122,6 +122,38 @@ async function runTests() {
   assert.equal(workingRequests[1].body.work_type, "text2video_wan");
   assert.equal(workingRequests[1].body.video_width, 720);
   assert.equal(workingRequests[1].body.video_height, 1280);
+  assert.equal(workingApi.taskId, "offline-test-task");
+  const generatedState = workingApi.fromBase64(accepted.state);
+  assert.equal(generatedState.task_id, "offline-test-task");
+  assert.equal(generatedState.device_id, workingApi.deviceId);
+
+  // Status must restore the original guest device ID from the generation state.
+  const statusApi = new AIArtGenClient();
+  const originalDeviceId = "original-guest-device-id";
+  const originalTaskId = "previous-video-task-id";
+  const previousState = statusApi.toBase64({
+    device_id: originalDeviceId,
+    ad_id: "original-ad-id",
+    android_id: "original-android-id",
+    task_id: originalTaskId,
+    token: null,
+  });
+  let statusRequest;
+  statusApi._request = async (url, method, body) => {
+    statusRequest = { url, method, body };
+    return { tasks: [{ task_id: originalTaskId, status: "processing", progress: 35 }] };
+  };
+  const previousStatus = await statusApi.status({
+    state: previousState,
+    mode: "video",
+  });
+  assert.equal(previousStatus.status, true);
+  assert.equal(statusRequest.method, "POST");
+  assert.deepEqual(statusRequest.body, { task_ids: [originalTaskId] });
+  assert.match(statusRequest.url, new RegExp(`device_id=${originalDeviceId}`));
+  const checkedState = statusApi.fromBase64(previousStatus.state);
+  assert.equal(checkedState.device_id, originalDeviceId);
+  assert.equal(checkedState.task_id, originalTaskId);
 
   // Verify the original client's state serialization without making a network request.
   const state = api._buildState(null);
