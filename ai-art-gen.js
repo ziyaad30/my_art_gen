@@ -7,7 +7,7 @@ const crypto = require("crypto");
 class AIArtGenClient {
   constructor() {
     this.appVersionCode = "831";
-    this.appVersionName = "8.3.1";
+    this.appVersionName = "9.6.1";
     this.platform = "android";
     this.deviceId = this.genUUID();
     this.adId = this.genUUID();
