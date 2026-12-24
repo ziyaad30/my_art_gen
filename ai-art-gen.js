@@ -388,6 +388,47 @@ class AIArtGenClient {
       };
     }
   }
+  async getModels({ state, token } = {}) {
+    try {
+      if (state) this._applyState(state);
+      const effectiveToken = this._getEffectiveToken(token, state);
+      const configUrl = `${this.hosts.config}/api/v1/config?${this._buildQuery({
+        client_diamonds: 0,
+      })}`;
+      const providerConfig = await this._request(
+        configUrl,
+        "GET",
+        null,
+        {},
+        effectiveToken
+      );
+      const newState = this._buildState(effectiveToken);
+
+      return {
+        status: true,
+        result: {
+          image_models: this.imageModels,
+          video_engines: this.videoEngines,
+          video_work_types: this.videoWorkTypes,
+          video_durations: this.videoDurations,
+          video_resolutions: this.videoResolutions,
+          diamonds: providerConfig?.account_info?.diamonds ?? null,
+          provider_config: providerConfig,
+          pricing_note: "Only image model costs are defined in the local client. Video costs are included only if the provider returns them in provider_config.",
+        },
+        state: newState,
+      };
+    } catch (err) {
+      console.error("[getModels] Error:", err.message);
+      return {
+        status: false,
+        result: {
+          error: err.message,
+        },
+        state: null,
+      };
+    }
+  }
   async generate({ state, token, mode = "image", prompt, image = null, ...rest }) {
     console.log(`[generate] Starting ${mode} generation with prompt: "${prompt}"`);
     try {
