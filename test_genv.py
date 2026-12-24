@@ -157,11 +157,16 @@ def generate(session, token, args):
         "image_attached": bool(files),
     }, indent=2))
 
+    # requests only emits multipart/form-data when the fields are passed via files.
+    # Use (None, value) parts to match the reference client's FormData request.
+    multipart = [(key, (None, value)) for key, value in fields.items()]
+    if files:
+        multipart.extend(files.items())
+
     response = session.post(
         BASE_URL + endpoint,
         headers=signed_headers(token),
-        data=fields,
-        files=files,
+        files=multipart,
         timeout=TIMEOUT,
     )
     print(f"POST {endpoint} -> HTTP {response.status_code}")
