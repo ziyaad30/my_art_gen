@@ -177,8 +177,8 @@ class AIArtGenClient {
             id: "ltx2",
             name: "LTX 2",
             work_types: {
-              text2video: "text2video_ltx2",
-              image2video: "image2video_ltx2",
+              text2video: "text2video_ltx2_3",
+              image2video: "image2video_ltx2_3",
             },
           },
         ],
@@ -726,15 +726,12 @@ class AIArtGenClient {
       throw new Error(`Provider returned invalid pricing for video workType '${requestedWorkType}'.`);
     }
 
-    const diamondsAvailable = Number(providerConfig?.account_info?.diamonds);
-    if (!Number.isFinite(diamondsAvailable)) {
-      throw new Error("Could not verify the available diamond balance; generation was not submitted.");
-    }
-    if (diamondsAvailable < diamondCost) {
-      throw new Error(
-        `Insufficient diamonds for '${requestedWorkType}': this request costs ${diamondCost}, but the account has ${diamondsAvailable}.`
-      );
-    }
+    // Balance is diagnostic only. Submit the priced request and let the provider
+    // enforce the account balance and return its authoritative error if needed.
+    const rawDiamondsAvailable = providerConfig?.account_info?.diamonds;
+    const diamondsAvailable = Number.isFinite(Number(rawDiamondsAvailable))
+      ? Number(rawDiamondsAvailable)
+      : null;
 
     return {
       work_type: requestedWorkType,
@@ -775,6 +772,9 @@ class AIArtGenClient {
         videoPreflight = this._validateVideoRequest(config, rest, Boolean(image));
         rest.workType = videoPreflight.work_type;
         rest.videoDuration = videoPreflight.duration_seconds;
+        // Submit the exact dimensions used to calculate the preflight price.
+        rest.videoWidth = videoPreflight.video_width;
+        rest.videoHeight = videoPreflight.video_height;
         console.log(
           `[generate] Video preflight: ${videoPreflight.work_type}, ${videoPreflight.duration_seconds}s, ${videoPreflight.resolution || "provider default"}, ${videoPreflight.diamond_cost} diamonds`
         );
