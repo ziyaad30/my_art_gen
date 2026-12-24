@@ -10,10 +10,13 @@ const CORS_HEADERS = {
 };
 
 const COMPLETED_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const completedStore = getStore({
-  name: "hi-ai-completed-status",
-  consistency: "strong",
-});
+
+function getCompletedStore() {
+  return getStore({
+    name: "hi-ai-completed-status",
+    consistency: "strong",
+  });
+}
 
 function send(statusCode, payload) {
   return {
@@ -53,12 +56,13 @@ function cacheKey(requestId) {
 }
 
 async function readCompletedStatus(requestId) {
+  const store = getCompletedStore();
   const key = cacheKey(requestId);
-  const cached = await completedStore.get(key, { type: "json" });
+  const cached = await store.get(key, { type: "json" });
   if (!cached) return null;
 
   if (!cached.saved_at || Date.now() - cached.saved_at > COMPLETED_CACHE_TTL_MS) {
-    await completedStore.delete(key);
+    await store.delete(key);
     return null;
   }
 
@@ -66,7 +70,7 @@ async function readCompletedStatus(requestId) {
 }
 
 async function saveCompletedStatus(requestId, response) {
-  await completedStore.setJSON(cacheKey(requestId), {
+  await getCompletedStore().setJSON(cacheKey(requestId), {
     saved_at: Date.now(),
     response,
   });
