@@ -591,8 +591,8 @@ class AIArtGenClient {
       image2video_ltx2_3: "enable_video_ltx_2_3",
       text2video_10eros: "enable_video_10eros",
       image2video_10eros: "enable_video_10eros",
-      text2video_h3: "enable_h3",
-      image2video_h3: "enable_h3",
+      text2video_h3: "enable_video_h3",
+      image2video_h3: "enable_video_h3",
       text2video_10eros_v3: "enable_video_10eros_v3",
       image2video_10eros_v3: "enable_video_10eros_v3",
     };
