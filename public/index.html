@@ -2,38 +2,21 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>My Art Gen</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Welcome</title>
   <style>
-    :root{color-scheme:dark;font-family:system-ui,sans-serif}
-    body{font:15px/1.5 system-ui,sans-serif;max-width:950px;margin:40px auto;padding:0 20px;background:#101318;color:#e8edf2}
-    h1{font-size:28px;margin-bottom:4px}.muted{color:#9ca9b8}
-    .actions{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}
-    button{border:1px solid #536273;background:#202a35;color:#fff;border-radius:7px;padding:10px 16px;cursor:pointer}
-    button:hover{background:#2b3948}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#171e27;border:1px solid #293442;padding:16px;border-radius:8px;min-height:220px}
+    *{box-sizing:border-box}
+    body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f5f6f8;color:#252a32;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{max-width:480px;padding:40px 28px;text-align:center}
+    h1{margin:0 0 12px;font-size:30px;font-weight:600;letter-spacing:-.5px}
+    p{margin:0;color:#687180}
   </style>
 </head>
 <body>
-  <h1>My Art Gen</h1>
-  <p class="muted">AIArtGen API diagnostics. The local model catalogue is not proof of live availability; the live config is inspected separately.</p>
-  <div class="actions">
-    <button data-action="models">List models</button>
-    <button data-action="config">Fetch live config</button>
-  </div>
-  <pre id="output">Ready.</pre>
-  <script>
-    const output=document.getElementById("output");
-    async function run(action){
-      output.textContent="Requesting "+action+"...";
-      try{
-        const response=await fetch("/api?action="+encodeURIComponent(action));
-        const data=await response.json();
-        output.textContent=JSON.stringify({http_status:response.status,...data},null,2);
-      }catch(error){output.textContent=error.stack||error.message;}
-    }
-    document.querySelectorAll("button[data-action]").forEach(button=>{
-      button.addEventListener("click",()=>run(button.dataset.action));
-    });
-  </script>
+  <main>
+    <h1>Welcome</h1>
+    <p>Thanks for visiting.</p>
+  </main>
 </body>
 </html>
