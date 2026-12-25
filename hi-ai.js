@@ -87,7 +87,6 @@ class HiAiClient {
     const seconds = Number(duration ?? videoDuration);
     if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("videoDuration must be a positive number.");
 
-    const { blob, filename } = await this.imageToBlob(image, imageMimeType);
     const form = new FormData();
     form.append("user_id", "0");
     form.append("subscription", "null");
@@ -95,7 +94,17 @@ class HiAiClient {
     form.append("duration", String(seconds));
     form.append("quality", quality);
     form.append("voice", String(voice));
-    form.append("initialFrame", blob, filename);
+
+    // An initial image is optional. Omitting it allows the provider to
+    // handle text-to-video requests; include initialFrame only when supplied.
+    const hasImage = image !== undefined
+      && image !== null
+      && !(typeof image === "string" && !image.trim());
+
+    if (hasImage) {
+      const { blob, filename } = await this.imageToBlob(image, imageMimeType);
+      form.append("initialFrame", blob, filename);
+    }
 
     const response = await this.fetch(API_URL, {
       method: "POST",
