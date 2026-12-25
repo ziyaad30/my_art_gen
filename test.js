@@ -54,13 +54,34 @@ async function runTests() {
   const pending = await pendingClient.status({ request_id: "already-submitted" });
   assert.equal(pending.completed, false, "queued:false is not completion; video_url is required");
 
-  const apiResponse = await handler({
-    httpMethod: "POST",
-    body: JSON.stringify({ action: "generate", prompt: "missing image" }),
-    headers: { "content-type": "application/json" },
-  });
-  assert.equal(apiResponse.statusCode, 502);
-  assert.match(JSON.parse(apiResponse.body).error, /image.*required/i);
+  // Exercise the Netlify handler with a mocked provider response.
+  // A text-to-video request must be accepted without an image and must not
+  // send an empty initialFrame field upstream.
+  const originalFetch = global.fetch;
+  let handlerPostBody;
+  global.fetch = async (url, options = {}) => {
+    if (options.method === "POST") {
+      handlerPostBody = options.body;
+      return new Response(JSON.stringify({ request_id: "text-only-859", queued: true }), { status: 200 });
+    }
+    throw new Error("Unexpected network request in test");
+  };
+
+  let apiResponse;
+  try {
+    apiResponse = await handler({
+      httpMethod: "POST",
+      body: JSON.stringify({ action: "generate", prompt: "A text-only video" }),
+      headers: { "content-type": "application/json" },
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
+
+  assert.equal(apiResponse.statusCode, 200);
+  assert.equal(JSON.parse(apiResponse.body).result.request_id, "text-only-859");
+  assert.ok(handlerPostBody instanceof FormData);
+  assert.equal(handlerPostBody.has("initialFrame"), false);
 
   const modelsResponse = await handler({ httpMethod: "GET", queryStringParameters: { action: "models" } });
   assert.equal(modelsResponse.statusCode, 200);
@@ -69,6 +90,7 @@ async function runTests() {
   console.log("Hi-AI multipart generation: OK");
   console.log("Hi-AI request ID state: OK");
   console.log("Single status poll and video_url completion check: OK");
+  console.log("Netlify handler accepts text-to-video without an image: OK");
   console.log("Netlify handler: OK");
   console.log("No external generation request made.");
 }
